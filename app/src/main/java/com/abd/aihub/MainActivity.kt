@@ -46,7 +46,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -183,6 +192,116 @@ fun splitTask(mainTask: String, type: String): List<SubTask> {
     }
 }
 
+// ===== الطريقة الشرعية للأتمتة: الـ API الرسمي =====
+// الحقن في صفحات الويب (WebView.evaluateJavascript لملء صندوق المحادثة
+// والضغط على زر الإرسال) موجود تقنياً، لكنه ليس شرعياً: شروط ChatGPT
+// وClaude وGrok تمنع الوصول الآلي لمواقعها إلا عبر API الرسمي، والحقن
+// يتكسر مع كل تغيير في الصفحة، وتكشفه فحوصات CAPTCHA، وقد يُحظر الحساب.
+// لذلك لا يوجد حقن في هذا التطبيق أبداً. الطريقة الشرعية الوحيدة
+// للأتمتة الكاملة هي API الرسمي بمفتاحك أنت — وهذا ما يفعله الكود أدناه.
+// المفاتيح تُحفظ في التطبيق فقط على الهاتف، ولا تُرسل إلا إلى API
+// الشركة صاحبة المفتاح نفسها.
+fun prefs(context: Context) = context.getSharedPreferences("aihub_keys", Context.MODE_PRIVATE)
+fun getKey(context: Context, name: String): String = prefs(context).getString(name, "").orEmpty()
+fun getModel(context: Context, provider: String, default: String): String {
+    val v = prefs(context).getString("model_$provider", "").orEmpty()
+    return v.ifBlank { default }
+}
+fun providerFor(modelIndex: Int): String? = when (modelIndex) {
+    0 -> "openai"
+    1 -> "xai"
+    2 -> "gemini"
+    3 -> "anthropic"
+    else -> null // Meta AI وAntigravity: بلا API محادثة رسمي — يدوي فقط
+}
+fun defaultModel(provider: String): String = when (provider) {
+    "openai" -> "gpt-4o-mini"
+    "xai" -> "grok-4"
+    "gemini" -> "gemini-2.5-flash"
+    "anthropic" -> "claude-sonnet-4-5-20250929"
+    else -> ""
+}
+
+suspend fun callApi(provider: String, apiKey: String, model: String, prompt: String): String = withContext(Dispatchers.IO) {
+    try {
+        val urlStr: String
+        val headers: Map<String, String>
+        val body: String
+        when (provider) {
+            "anthropic" -> {
+                urlStr = "https://api.anthropic.com/v1/messages"
+                headers = mapOf("x-api-key" to apiKey, "anthropic-version" to "2023-06-01")
+                body = JSONObject().put("model", model).put("max_tokens", 2000)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt))).toString()
+            }
+            "gemini" -> {
+                urlStr = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+                headers = emptyMap()
+                body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))).toString()
+            }
+            "xai" -> {
+                urlStr = "https://api.x.ai/v1/chat/completions"
+                headers = mapOf("Authorization" to "Bearer $apiKey")
+                body = JSONObject().put("model", model).put("max_tokens", 2000)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt))).toString()
+            }
+            else -> { // openai
+                urlStr = "https://api.openai.com/v1/chat/completions"
+                headers = mapOf("Authorization" to "Bearer $apiKey")
+                body = JSONObject().put("model", model).put("max_tokens", 2000)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt))).toString()
+            }
+        }
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            setRequestProperty("Content-Type", "application/json")
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            doOutput = true
+            connectTimeout = 60000
+            readTimeout = 120000
+        }
+        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText().orEmpty()
+        if (code !in 200..299) return@withContext "خطأ API ($code): ${text.take(300)}"
+        val json = JSONObject(text)
+        when (provider) {
+            "anthropic" -> json.getJSONArray("content").getJSONObject(0).getString("text")
+            "gemini" -> json.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+            else -> json.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+        }
+    } catch (e: Exception) {
+        "خطأ في الاتصال: ${e.message}"
+    }
+}
+
+@Composable
+fun KeyField(title: String, where: String, key: String, onKey: (String) -> Unit, model: String, onModel: (String) -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F5F5))
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("احصل على المفتاح من: $where", fontSize = 12.sp, color = Color(0xFF666666))
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = key, onValueChange = onKey,
+                label = { Text("المفتاح (API Key)") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                visualTransformation = PasswordVisualTransformation()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = model, onValueChange = onModel,
+                label = { Text("اسم النموذج") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true
+            )
+        }
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -199,10 +318,22 @@ fun AiHubApp() {
     val context = LocalContext.current
     val services = remember { servicesList() }
     var selected by remember { mutableStateOf(0) }
-    var screen by remember { mutableStateOf("home") } // home | split | browser
+    var screen by remember { mutableStateOf("home") } // home | split | browser | keys
     var returnToSplit by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    val scope = rememberCoroutineScope()
+    val sending = remember { mutableStateListOf<Int>() }
+
+    // مفاتيح API (تُقرأ مرة عند فتح التطبيق، وتُحفظ من شاشة المفاتيح)
+    var keyOpenAi by remember { mutableStateOf(getKey(context, "key_openai")) }
+    var keyXai by remember { mutableStateOf(getKey(context, "key_xai")) }
+    var keyGemini by remember { mutableStateOf(getKey(context, "key_gemini")) }
+    var keyAnthropic by remember { mutableStateOf(getKey(context, "key_anthropic")) }
+    var modelOpenAi by remember { mutableStateOf(getModel(context, "openai", defaultModel("openai"))) }
+    var modelXai by remember { mutableStateOf(getModel(context, "xai", defaultModel("xai"))) }
+    var modelGemini by remember { mutableStateOf(getModel(context, "gemini", defaultModel("gemini"))) }
+    var modelAnthropic by remember { mutableStateOf(getModel(context, "anthropic", defaultModel("anthropic"))) }
 
     // حالة مقسّم المهام
     var mainTask by remember { mutableStateOf("") }
@@ -245,6 +376,10 @@ fun AiHubApp() {
     }
 
     BackHandler(enabled = screen == "split") {
+        screen = "home"
+    }
+
+    BackHandler(enabled = screen == "keys") {
         screen = "home"
     }
 
@@ -331,6 +466,15 @@ fun AiHubApp() {
                 Button(onClick = { copyPrompt() }, modifier = Modifier.fillMaxWidth()) {
                     Text("📋 نسخ السؤال")
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(onClick = { screen = "keys" }, modifier = Modifier.fillMaxWidth()) {
+                    Text("🔑 مفاتيح API — للإرسال التلقائي الشرعي (بدل الحقن)")
+                }
+                Text(
+                    "الإرسال التلقائي يعمل فقط عبر API الرسمي بمفتاحك أنت. بلا مفتاح، يبقى الإرسال اليدوي (نسخ ولصق) كما في v1.1.",
+                    fontSize = 12.sp,
+                    color = Color(0xFF777777)
+                )
             }
             items(services) { service ->
                 val index = services.indexOf(service)
@@ -461,6 +605,41 @@ fun AiHubApp() {
                             ) { Text("📥 لصق النتيجة", fontSize = 13.sp) }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
+                        val provider = providerFor(task.modelIndex)
+                        val hasKey = provider != null && getKey(context, "key_$provider").isNotBlank()
+                        if (provider == null) {
+                            Text("⚡ ${model.name} بلا API محادثة رسمي — الإرسال يدوي فقط.", fontSize = 12.sp, color = Color(0xFF777777))
+                        } else if (!hasKey) {
+                            OutlinedButton(
+                                onClick = { screen = "keys" },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("🔑 أضف مفتاح ${model.name} لتفعيل الإرسال التلقائي", fontSize = 13.sp) }
+                        } else if (index in sending) {
+                            Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) { Text("⏳ جارٍ إرسال «${task.role}» إلى ${model.name}…", fontSize = 13.sp) }
+                        } else {
+                            Button(
+                                onClick = {
+                                    sending.add(index)
+                                    subTasks[index] = task.copy(status = "يُرسل تلقائياً عبر API…")
+                                    scope.launch {
+                                        val key = getKey(context, "key_$provider")
+                                        val modelName = getModel(context, provider, defaultModel(provider))
+                                        val answer = callApi(provider, key, modelName, task.prompt)
+                                        sending.remove(index)
+                                        val current = subTasks[index]
+                                        if (answer.startsWith("خطأ")) {
+                                            subTasks[index] = current.copy(status = "فشل الإرسال التلقائي — جرّب اليدوي")
+                                            Toast.makeText(context, answer.take(200), Toast.LENGTH_LONG).show()
+                                        } else {
+                                            subTasks[index] = current.copy(result = answer, status = "اكتمل ✓ (تلقائي عبر API)")
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                            ) { Text("⚡ إرسال تلقائي إلى ${model.name} (API رسمي)", fontSize = 13.sp) }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
                         Row {
                             OutlinedButton(
                                 onClick = { copyText(task.prompt, "تم نسخ سؤال «${task.role}»") },
@@ -514,6 +693,64 @@ fun AiHubApp() {
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    } else if (screen == "keys") {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { screen = "home" }) { Text("◀ الرئيسية") }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("🔑 مفاتيح API", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "هذه هي الطريقة الشرعية الوحيدة للأتمتة الكاملة: مفتاحك الرسمي لكل شركة، يُحفظ في التطبيق فقط على هاتفك، ولا يُرسل إلا إلى API تلك الشركة نفسها. لا تلصق أي مفتاح في المحادثة أبداً — أدخله هنا فقط.",
+                    fontSize = 13.sp,
+                    color = Color(0xFF555555)
+                )
+                Text(
+                    "Gemini له فئة مجانية (من Google AI Studio). OpenAI وAnthropic وxAI مدفوعة وتُحاسَب بالاستخدام — راقب رصيدك في مواقعها. وإن تغيّر اسم نموذج مع الوقت، عدّل حقل «اسم النموذج» هنا.",
+                    fontSize = 13.sp,
+                    color = Color(0xFF555555)
+                )
+                Text(
+                    "Meta AI وAntigravity بلا API محادثة رسمي، لذلك لا حقل لهما هنا ويبقى إرسالهما يدوياً.",
+                    fontSize = 13.sp,
+                    color = Color(0xFF555555)
+                )
+            }
+            item { KeyField("OpenAI — ChatGPT", "platform.openai.com/api-keys", keyOpenAi, { keyOpenAi = it }, modelOpenAi, { modelOpenAi = it }) }
+            item { KeyField("xAI — Grok", "console.x.ai", keyXai, { keyXai = it }, modelXai, { modelXai = it }) }
+            item { KeyField("Google — Gemini", "aistudio.google.com/apikey", keyGemini, { keyGemini = it }, modelGemini, { modelGemini = it }) }
+            item { KeyField("Anthropic — Claude", "console.anthropic.com", keyAnthropic, { keyAnthropic = it }, modelAnthropic, { modelAnthropic = it }) }
+            item {
+                Button(
+                    onClick = {
+                        prefs(context).edit()
+                            .putString("key_openai", keyOpenAi.trim()).putString("model_openai", modelOpenAi.trim())
+                            .putString("key_xai", keyXai.trim()).putString("model_xai", modelXai.trim())
+                            .putString("key_gemini", keyGemini.trim()).putString("model_gemini", modelGemini.trim())
+                            .putString("key_anthropic", keyAnthropic.trim()).putString("model_anthropic", modelAnthropic.trim())
+                            .apply()
+                        Toast.makeText(context, "تم حفظ المفاتيح في التطبيق فقط", Toast.LENGTH_SHORT).show()
+                        screen = "home"
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("💾 حفظ المفاتيح") }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        keyOpenAi = ""; keyXai = ""; keyGemini = ""; keyAnthropic = ""
+                        prefs(context).edit().clear().apply()
+                        Toast.makeText(context, "تم مسح كل المفاتيح", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("🗑 مسح كل المفاتيح") }
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
