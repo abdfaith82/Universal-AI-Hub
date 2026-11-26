@@ -53,6 +53,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -369,6 +371,7 @@ fun AiHubApp() {
     }
     val scope = rememberCoroutineScope()
     val sending = remember { mutableStateListOf<Int>() }
+    var sendingAll by remember { mutableStateOf(false) }
 
     // مفاتيح API (تُقرأ مرة عند فتح التطبيق، وتُحفظ من شاشة المفاتيح)
     var keyOpenAi by remember { mutableStateOf(getKey(context, "key_openai")) }
@@ -410,6 +413,18 @@ fun AiHubApp() {
     fun goBackFromBrowser() {
         screen = if (returnToSplit) "split" else "home"
         returnToSplit = false
+    }
+
+    fun buildReport(): String = buildString {
+        append("التقرير النهائي\n")
+        append("المهمة: $mainTask\n")
+        append("النوع: $taskType\n\n")
+        subTasks.forEach { task ->
+            val model = services[task.modelIndex]
+            append("## ${task.role} — ${model.name}\n")
+            append(if (task.result.isBlank()) "(لا نتيجة بعد — لم تُرسل أو لم تُلصق)\n" else task.result + "\n")
+            append("\n")
+        }
     }
 
     BackHandler(enabled = screen == "browser") {
@@ -589,7 +604,7 @@ fun AiHubApp() {
                 Text("المهمة: $mainTask", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text("النوع: $taskType — اكتمل ${subTasks.count { it.result.isNotBlank() }} من 6", fontSize = 13.sp, color = Color(0xFF666666))
                 Text(
-                    "الخطوات: 1) اضغط «إرسال إلى النموذج» فيُنسخ سؤاله المجهّز ويُفتح تبويبه 2) الصق السؤال في صندوق المحادثة 3) انسخ إجابة النموذج 4) ارجع هنا واضغط «لصق النتيجة» في بطاقته 5) بعد اكتمال الكل اضغط «دمج النتائج».",
+                    "الخطوات: 1) اضغط «إرسال إلى النموذج» فيُنسخ سؤاله المجهّز ويُفتح تبويبه 2) الصق السؤال في صندوق المحادثة 3) انسخ إجابة النموذج 4) ارجع هنا واضغط «لصق النتيجة» في بطاقته 5) بعد اكتمال الكل اضغط «دمج النتائج». أو اضغط «إرسال تلقائي للكل» في الأسفل فيرسل التطبيق المهام دفعة واحدة عبر API الرسمي (لمن أضفت مفتاحه) ويدمج النتائج تلقائياً.",
                     fontSize = 13.sp,
                     color = Color(0xFF555555)
                 )
@@ -705,20 +720,70 @@ fun AiHubApp() {
                 }
             }
             item {
+                val keyedCount = subTasks.count { task ->
+                    val p = providerFor(task.modelIndex)
+                    p != null && task.result.isBlank() && getKey(context, "key_$p").isNotBlank()
+                }
+                if (sendingAll) {
+                    Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
+                        Text("⏳ جارٍ الإرسال التلقائي إلى كل النماذج…", fontSize = 14.sp)
+                    }
+                } else if (keyedCount > 0) {
+                    Button(
+                        onClick = {
+                            sendingAll = true
+                            scope.launch {
+                                val jobs = subTasks.mapIndexedNotNull { index, task ->
+                                    val provider = providerFor(task.modelIndex)
+                                    if (provider == null || task.result.isNotBlank()) null
+                                    else {
+                                        val key = getKey(context, "key_$provider")
+                                        if (key.isBlank()) null else {
+                                            sending.add(index)
+                                            subTasks[index] = task.copy(status = "يُرسل تلقائياً عبر API…")
+                                            async {
+                                                val modelName = getModel(context, provider, defaultModel(provider))
+                                                val answer = callApi(provider, key, modelName, task.prompt)
+                                                index to answer
+                                            }
+                                        }
+                                    }
+                                }
+                                val results = jobs.awaitAll()
+                                results.forEach { (index, answer) ->
+                                    sending.remove(index)
+                                    val current = subTasks[index]
+                                    if (answer.startsWith("خطأ")) {
+                                        subTasks[index] = current.copy(status = "فشل الإرسال التلقائي — جرّب اليدوي")
+                                    } else {
+                                        subTasks[index] = current.copy(result = answer, status = "اكتمل ✓ (تلقائي عبر API)")
+                                    }
+                                }
+                                sendingAll = false
+                                mergedReport = buildReport()
+                                Toast.makeText(context, "اكتمل الإرسال التلقائي — تم دمج النتائج في التقرير", Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                    ) { Text("⚡ إرسال تلقائي للكل ($keyedCount نماذج بمفاتيح)", fontSize = 14.sp) }
+                    Text(
+                        "يرسل فقط المهام التي بلا نتيجة بعد، إلى النماذج التي أضفت مفاتيحها — بالتوازي عبر API الرسمي — ثم يدمج النتائج تلقائياً في التقرير أدناه.",
+                        fontSize = 12.sp,
+                        color = Color(0xFF555555)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                } else {
+                    Text(
+                        "⚡ الإرسال التلقائي للكل يحتاج مفاتيح API — أضف مفتاحاً واحداً على الأقل من شاشة المفاتيح (🔑) ليظهر الزر هنا.",
+                        fontSize = 13.sp,
+                        color = Color(0xFF777777)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
                 Button(
                     onClick = {
-                        val report = buildString {
-                            append("التقرير النهائي\n")
-                            append("المهمة: $mainTask\n")
-                            append("النوع: $taskType\n\n")
-                            subTasks.forEach { task ->
-                                val model = services[task.modelIndex]
-                                append("## ${task.role} — ${model.name}\n")
-                                append(if (task.result.isBlank()) "(لا نتيجة بعد — لم تُرسل أو لم تُلصق)\n" else task.result + "\n")
-                                append("\n")
-                            }
-                        }
-                        mergedReport = report
+                        mergedReport = buildReport()
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("📄 دمج النتائج في تقرير واحد") }
