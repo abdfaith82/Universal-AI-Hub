@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -42,8 +43,10 @@ import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -322,6 +325,49 @@ fun AiHubApp() {
     var returnToSplit by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    // ===== v1.3 — الصفحات المثبّتة =====
+    // لكل نموذج WebView واحدة تُنشأ مرة واحدة عند أول زيارة، ثم تبقى
+    // حيّة في الذاكرة: التبديل بين التبويبات لا يعيد تحميلها، والرجوع
+    // إلى الرئيسية والعودة لا يعيد تحميلها، وتسجيل الدخول يبقى فيها.
+    // التخزين المؤقت مفعّل (LOAD_CACHE_ELSE_NETWORK + DOM storage)
+    // فالملفات الثابتة للصفحة تُقرأ من الجهاز لا من الإنترنت.
+    // حدّ صادق: هذا يثبّت الواجهة والجلسة فقط — إرسال أي مهمة واستقبال
+    // إجابتها يحتاجان إنترنت دائماً، لأن الإجابة تُحسب على خوادم الشركة.
+    val webViewPool = remember { mutableMapOf<Int, WebView>() }
+    val pinnedTabs = remember { mutableStateListOf<Int>() }
+    val loadedTabs = remember { mutableStateMapOf<Int, Boolean>() }
+
+    fun getPinnedWebView(ctx: Context, index: Int): WebView =
+        webViewPool.getOrPut(index) {
+            WebView(ctx).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.databaseEnabled = true
+                settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
+                @Suppress("DEPRECATION")
+                settings.setAppCacheEnabled(true)
+                @Suppress("DEPRECATION")
+                settings.setAppCachePath(ctx.cacheDir.absolutePath + "/webview-cache")
+                settings.loadWithOverviewMode = true
+                settings.useWideViewPort = true
+                settings.builtInZoomControls = true
+                settings.displayZoomControls = false
+                webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String?) {
+                        loadedTabs[index] = true
+                    }
+                }
+                webChromeClient = WebChromeClient()
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                loadUrl(services[index].url)
+            }
+        }
+
+    fun ensureTab(index: Int) {
+        if (index !in pinnedTabs) pinnedTabs.add(index)
+    }
     val scope = rememberCoroutineScope()
     val sending = remember { mutableStateListOf<Int>() }
 
@@ -357,6 +403,7 @@ fun AiHubApp() {
 
     fun openService(index: Int, fromSplit: Boolean = false) {
         selected = index
+        ensureTab(index)
         returnToSplit = fromSplit
         screen = "browser"
     }
@@ -756,14 +803,28 @@ fun AiHubApp() {
         }
     } else {
         val service = services[selected]
+        LaunchedEffect(selected) { ensureTab(selected) }
         Column(modifier = Modifier.fillMaxSize()) {
             ScrollableTabRow(selectedTabIndex = selected, edgePadding = 8.dp) {
                 services.forEachIndexed { index, item ->
                     Tab(
                         selected = selected == index,
-                        onClick = { selected = index },
-                        text = { Text(item.name, fontSize = 13.sp) }
+                        onClick = { ensureTab(index); selected = index },
+                        text = { Text(item.name + if (loadedTabs[index] == true) " ✓" else "", fontSize = 13.sp) }
                     )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().background(Color(0xFFE8F5E9)).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "📌 مثبّتة: ${pinnedTabs.size}/6 — الصفحة تبقى محمّلة كما تركتها، بلا إعادة تحميل ولا إعادة تسجيل دخول.",
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(onClick = { services.indices.forEach { ensureTab(it) } }) {
+                    Text("تثبيت الكل", fontSize = 12.sp)
                 }
             }
             if (service.id == "antigravity") {
@@ -773,34 +834,20 @@ fun AiHubApp() {
                     fontSize = 13.sp
                 )
             }
-            AndroidView(
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.loadWithOverviewMode = true
-                        settings.useWideViewPort = true
-                        settings.builtInZoomControls = true
-                        settings.displayZoomControls = false
-                        webViewClient = WebViewClient()
-                        webChromeClient = WebChromeClient()
-                        CookieManager.getInstance().setAcceptCookie(true)
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                        tag = service.url
-                        loadUrl(service.url)
-                        webViewRef = this
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                pinnedTabs.forEach { idx ->
+                    AndroidView(
+                        factory = { ctx -> getPinnedWebView(ctx, idx) },
+                        update = { wv -> if (idx == selected) webViewRef = wv },
+                        modifier = if (idx == selected) Modifier.fillMaxSize() else Modifier.size(0.dp)
+                    )
+                }
+                if (selected !in pinnedTabs) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("جارٍ تثبيت صفحة ${service.name}…", fontSize = 15.sp)
                     }
-                },
-                update = { wv ->
-                    val target = services[selected].url
-                    if (wv.tag != target) {
-                        wv.tag = target
-                        wv.loadUrl(target)
-                    }
-                    webViewRef = wv
-                },
-                modifier = Modifier.weight(1f).fillMaxWidth()
-            )
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
