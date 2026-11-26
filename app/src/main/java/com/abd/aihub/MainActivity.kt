@@ -197,6 +197,48 @@ fun splitTask(mainTask: String, type: String): List<SubTask> {
     }
 }
 
+// ===== v1.5 — النموذج القائد =====
+// القائد نموذج (عبر API الرسمي) يخطط التقسيم بنفسه بدل القوالب
+// الثابتة: يستلم المهمة الرئيسية ويعيد 6 أسطر بصيغة صارمة
+// "عنوان عربي قصير | ModelName | تعليمات إنجليزية مفصلة".
+// التطبيق يحلل الأسطر إلى مهام فرعية، وإن تعذّر فهمها (أقل من
+// سطرين صالحين) يعود إلى التقسيم المحلي splitTask.
+fun conductorPlanPrompt(mainTask: String, type: String): String =
+    "You are the lead coordinator of a team of AI models: ChatGPT, Grok, Gemini and Claude.\n" +
+    "Main task: " + mainTask + "\nTask type: " + type + "\n" +
+    "Split this task into exactly 6 subtasks, one per line, and assign each to the model best suited for it (use each model's strengths; you may reuse a model).\n" +
+    "Reply with ONLY the 6 lines, no introduction, no markdown, no bold markers, no code fences.\n" +
+    "Each line must have exactly this format:\n" +
+    "Short Arabic role title | ModelName | Detailed English instruction for that subtask\n" +
+    "Each instruction must end with: Answer in Arabic, with clear headings."
+
+fun parseConductorPlan(text: String, mainTask: String): List<SubTask> {
+    val models = mapOf("chatgpt" to 0, "gpt" to 0, "grok" to 1, "gemini" to 2, "claude" to 3)
+    val out = mutableListOf<SubTask>()
+    for (raw in text.lines()) {
+        var line = raw.trim()
+        if (line.startsWith("```")) continue
+        line = line.replace(Regex("^\\s*\\d+[.)\\-]\\s*"), "")
+        val parts = line.split("|").map { it.trim() }
+        if (parts.size < 3) continue
+        val role = parts[0].trim().trimStart('#', '*', ' ').replace("**", "").trim()
+        val modelKey = parts[1].lowercase()
+        val modelIndex = models.entries.firstOrNull { (k, _) -> modelKey.contains(k) }?.value ?: continue
+        val instruction = parts.subList(2, parts.size).joinToString(" | ").trim()
+        if (role.isBlank() || instruction.isBlank()) continue
+        out.add(
+            SubTask(
+                role = role,
+                modelIndex = modelIndex,
+                instruction = instruction,
+                prompt = "$instruction\n\nMain task: $mainTask\n\nYour part only: $role.\nAnswer in Arabic, with clear headings."
+            )
+        )
+        if (out.size >= 6) break
+    }
+    return out
+}
+
 // ===== الطريقة الشرعية للأتمتة: الـ API الرسمي =====
 // الحقن في صفحات الويب (WebView.evaluateJavascript لملء صندوق المحادثة
 // والضغط على زر الإرسال) موجود تقنياً، لكنه ليس شرعياً: شروط ChatGPT
@@ -389,6 +431,13 @@ fun AiHubApp() {
     val subTasks = remember { mutableStateListOf<SubTask>() }
     var mergedReport by remember { mutableStateOf("") }
 
+    // v1.5 — النموذج القائد: نموذج (بمفتاح API) يخطط التقسيم بنفسه
+    // ثم يدمج نتائج باقي النماذج في تقرير واحد. بلا قائد يبقى
+    // التقسيم بالقوالب الثابتة والدمج بلصق النصوص.
+    var conductorIndex by remember { mutableStateOf<Int?>(null) }
+    var conductorPlanning by remember { mutableStateOf(false) }
+    var conductorMerging by remember { mutableStateOf(false) }
+
     fun copyText(text: String, message: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("aihub", text))
@@ -423,6 +472,17 @@ fun AiHubApp() {
             val model = services[task.modelIndex]
             append("## ${task.role} — ${model.name}\n")
             append(if (task.result.isBlank()) "(لا نتيجة بعد — لم تُرسل أو لم تُلصق)\n" else task.result + "\n")
+            append("\n")
+        }
+    }
+
+    fun conductorMergePrompt(): String = buildString {
+        append("You are the lead coordinator of a team of AI models. Main task: $mainTask\nTask type: $taskType\n\n")
+        append("Below are the answers from the specialist models. Write ONE final report in Arabic: merge them into a single coherent report, remove duplication, resolve contradictions (note any disagreement briefly), keep the strongest points, use clear headings. Do not invent new facts.\n\n")
+        subTasks.forEach { task ->
+            val model = services[task.modelIndex]
+            append("### ${task.role} — ${model.name}\n")
+            append(if (task.result.isBlank()) "(no result yet)\n" else task.result + "\n")
             append("\n")
         }
     }
@@ -487,19 +547,79 @@ fun AiHubApp() {
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
+                        Text("👑 النموذج القائد (اختياري):", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "القائد يخطط التقسيم بنفسه ثم يدمج النتائج — بدل القوالب الثابتة. يحتاج مفتاح API؛ وبدون قائد يبقى التقسيم المحلي كما هو.",
+                            fontSize = 12.sp,
+                            color = Color(0xFF666666)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { conductorIndex = null },
+                                colors = if (conductorIndex == null) ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF7C4DFF), contentColor = Color.White) else ButtonDefaults.outlinedButtonColors()
+                            ) { Text("بلا قائد", fontSize = 13.sp) }
+                            listOf(0 to "ChatGPT", 1 to "Grok").forEach { (idx, name) ->
+                                val p = providerFor(idx)
+                                val hasKey = p != null && getKey(context, "key_$p").isNotBlank()
+                                OutlinedButton(
+                                    onClick = { conductorIndex = idx },
+                                    colors = if (conductorIndex == idx) ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF6A1B9A), contentColor = Color.White) else ButtonDefaults.outlinedButtonColors()
+                                ) { Text(name + if (hasKey) "" else " 🔒", fontSize = 13.sp) }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(2 to "Gemini", 3 to "Claude").forEach { (idx, name) ->
+                                val p = providerFor(idx)
+                                val hasKey = p != null && getKey(context, "key_$p").isNotBlank()
+                                OutlinedButton(
+                                    onClick = { conductorIndex = idx },
+                                    colors = if (conductorIndex == idx) ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF6A1B9A), contentColor = Color.White) else ButtonDefaults.outlinedButtonColors()
+                                ) { Text(name + if (hasKey) "" else " 🔒", fontSize = 13.sp) }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
                         Button(
                             onClick = {
                                 if (mainTask.isBlank()) {
                                     Toast.makeText(context, "اكتب المهمة الرئيسية أولاً", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    subTasks.clear()
-                                    subTasks.addAll(splitTask(mainTask, taskType))
-                                    mergedReport = ""
-                                    screen = "split"
+                                    val cIdx = conductorIndex
+                                    if (cIdx == null) {
+                                        subTasks.clear()
+                                        subTasks.addAll(splitTask(mainTask, taskType))
+                                        mergedReport = ""
+                                        screen = "split"
+                                    } else {
+                                        val cProvider = providerFor(cIdx)
+                                        val cKey = if (cProvider != null) getKey(context, "key_$cProvider") else ""
+                                        if (cProvider == null || cKey.isBlank()) {
+                                            Toast.makeText(context, "أضف مفتاح ${services[cIdx].name} أولاً من شاشة المفاتيح", Toast.LENGTH_LONG).show()
+                                        } else {
+                                            conductorPlanning = true
+                                            scope.launch {
+                                                val modelName = getModel(context, cProvider, defaultModel(cProvider))
+                                                val plan = callApi(cProvider, cKey, modelName, conductorPlanPrompt(mainTask, taskType))
+                                                conductorPlanning = false
+                                                val parsed = parseConductorPlan(plan, mainTask)
+                                                subTasks.clear()
+                                                if (parsed.size < 2) {
+                                                    subTasks.addAll(splitTask(mainTask, taskType))
+                                                    Toast.makeText(context, "تعذّر فهم خطة القائد — استُخدم التقسيم المحلي", Toast.LENGTH_LONG).show()
+                                                } else {
+                                                    subTasks.addAll(parsed)
+                                                }
+                                                mergedReport = ""
+                                                screen = "split"
+                                            }
+                                        }
+                                    }
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("✂️ قسّم المهمة على النماذج") }
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !conductorPlanning
+                        ) { Text(if (conductorPlanning) "⏳ القائد يخطط التقسيم…" else "✂️ قسّم المهمة على النماذج") }
                         if (subTasks.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(8.dp))
                             OutlinedButton(
@@ -603,6 +723,10 @@ fun AiHubApp() {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text("المهمة: $mainTask", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text("النوع: $taskType — اكتمل ${subTasks.count { it.result.isNotBlank() }} من 6", fontSize = 13.sp, color = Color(0xFF666666))
+                val cIdxHeader = conductorIndex
+                if (cIdxHeader != null) {
+                    Text("👑 القائد: ${services[cIdxHeader].name} — يخطط التقسيم ويدمج النتائج", fontSize = 13.sp, color = Color(0xFF6A1B9A), fontWeight = FontWeight.Bold)
+                }
                 Text(
                     "الخطوات: 1) اضغط «إرسال إلى النموذج» فيُنسخ سؤاله المجهّز ويُفتح تبويبه 2) الصق السؤال في صندوق المحادثة 3) انسخ إجابة النموذج 4) ارجع هنا واضغط «لصق النتيجة» في بطاقته 5) بعد اكتمال الكل اضغط «دمج النتائج». أو اضغط «إرسال تلقائي للكل» في الأسفل فيرسل التطبيق المهام دفعة واحدة عبر API الرسمي (لمن أضفت مفتاحه) ويدمج النتائج تلقائياً.",
                     fontSize = 13.sp,
@@ -760,8 +884,19 @@ fun AiHubApp() {
                                     }
                                 }
                                 sendingAll = false
-                                mergedReport = buildReport()
-                                Toast.makeText(context, "اكتمل الإرسال التلقائي — تم دمج النتائج في التقرير", Toast.LENGTH_LONG).show()
+                                val cIdxDone = conductorIndex
+                                val cProviderDone = if (cIdxDone != null) providerFor(cIdxDone) else null
+                                val cKeyDone = if (cProviderDone != null) getKey(context, "key_$cProviderDone") else ""
+                                if (cIdxDone != null && cProviderDone != null && cKeyDone.isNotBlank() && subTasks.any { it.result.isNotBlank() }) {
+                                    mergedReport = "⏳ القائد (${services[cIdxDone].name}) يدمج النتائج…"
+                                    val cModelDone = getModel(context, cProviderDone, defaultModel(cProviderDone))
+                                    val merged = callApi(cProviderDone, cKeyDone, cModelDone, conductorMergePrompt())
+                                    mergedReport = if (merged.startsWith("خطأ")) buildReport() else merged
+                                    Toast.makeText(context, "اكتمل الإرسال التلقائي — والقائد دمج النتائج في التقرير", Toast.LENGTH_LONG).show()
+                                } else {
+                                    mergedReport = buildReport()
+                                    Toast.makeText(context, "اكتمل الإرسال التلقائي — تم دمج النتائج في التقرير", Toast.LENGTH_LONG).show()
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -779,6 +914,45 @@ fun AiHubApp() {
                         fontSize = 13.sp,
                         color = Color(0xFF777777)
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+                val cIdxMerge = conductorIndex
+                if (cIdxMerge != null) {
+                    val cProviderMerge = providerFor(cIdxMerge)
+                    val cHasKeyMerge = cProviderMerge != null && getKey(context, "key_$cProviderMerge").isNotBlank()
+                    val anyResultMerge = subTasks.any { it.result.isNotBlank() }
+                    if (conductorMerging) {
+                        Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
+                            Text("⏳ القائد (${services[cIdxMerge].name}) يدمج النتائج…", fontSize = 14.sp)
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                val p = cProviderMerge
+                                if (p == null || !cHasKeyMerge) {
+                                    Toast.makeText(context, "أضف مفتاح ${services[cIdxMerge].name} أولاً من شاشة المفاتيح", Toast.LENGTH_LONG).show()
+                                } else if (!anyResultMerge) {
+                                    Toast.makeText(context, "لا نتائج بعد — أرسل المهام أولاً", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    conductorMerging = true
+                                    scope.launch {
+                                        val key = getKey(context, "key_$p")
+                                        val modelName = getModel(context, p, defaultModel(p))
+                                        val answer = callApi(p, key, modelName, conductorMergePrompt())
+                                        conductorMerging = false
+                                        if (answer.startsWith("خطأ")) {
+                                            mergedReport = buildReport()
+                                            Toast.makeText(context, "فشل الدمج الذكي — استُخدم الدمج العادي", Toast.LENGTH_LONG).show()
+                                        } else {
+                                            mergedReport = answer
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A1B9A))
+                        ) { Text("🧠 دمج ذكي بالقائد (${services[cIdxMerge].name})", fontSize = 14.sp) }
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                 }
                 Button(
