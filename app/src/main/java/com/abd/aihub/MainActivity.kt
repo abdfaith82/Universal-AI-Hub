@@ -345,10 +345,9 @@ fun AiHubApp() {
                 settings.domStorageEnabled = true
                 settings.databaseEnabled = true
                 settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
-                @Suppress("DEPRECATION")
-                settings.setAppCacheEnabled(true)
-                @Suppress("DEPRECATION")
-                settings.setAppCachePath(ctx.cacheDir.absolutePath + "/webview-cache")
+                // ملاحظة: setAppCacheEnabled/setAppCachePath أُزيلتا من
+                // WebSettings في compileSdk الحديث، فلا تُستعملان —
+                // وضع التخزين أعلاه + DOM storage هما البديل الحديث.
                 settings.loadWithOverviewMode = true
                 settings.useWideViewPort = true
                 settings.builtInZoomControls = true
