@@ -331,7 +331,49 @@ suspend fun callApi(provider: String, apiKey: String, model: String, prompt: Str
 }
 
 @Composable
-fun KeyField(title: String, where: String, key: String, onKey: (String) -> Unit, model: String, onModel: (String) -> Unit) {
+// v1.7 — التحقق من صيغة المفتاح قبل الحفظ: كل شركة لها بداية مفتاح
+// ثابتة، والخطأ الشائع هو لصق مفتاح شركة في حقل شركة أخرى
+// (مثال: مفتاح Gemini الجديد من AI Studio يبدأ بـ AQ.،
+// فإذا لُصق في حقل OpenAI يردّ OpenAI ‏401 Incorrect API key).
+// لا نمنع الحفظ — فقد تظهر صيغ جديدة — لكن نحذّر بوضوح.
+fun detectKeyOwner(key: String): String? {
+    val k = key.trim()
+    if (k.isEmpty()) return null
+    if (k.startsWith("sk-ant-")) return "anthropic"
+    if (k.startsWith("xai-")) return "xai"
+    if (k.startsWith("AIza") || k.startsWith("AQ.")) return "gemini"
+    if (k.startsWith("sk-")) return "openai"
+    return null
+}
+
+fun providerArabicName(provider: String): String = when (provider) {
+    "openai" -> "OpenAI"
+    "xai" -> "Grok"
+    "gemini" -> "Gemini"
+    "anthropic" -> "Claude"
+    else -> provider
+}
+
+fun expectedKeyPrefix(provider: String): String = when (provider) {
+    "openai" -> "sk-"
+    "xai" -> "xai-"
+    "gemini" -> "AIza أو AQ."
+    "anthropic" -> "sk-ant-"
+    else -> ""
+}
+
+fun keyWarning(provider: String, key: String): String? {
+    val k = key.trim()
+    if (k.isEmpty()) return null
+    val owner = detectKeyOwner(k)
+    if (owner == provider) return null
+    if (owner != null) {
+        return "⚠️ هذا مفتاح ${providerArabicName(owner)} — لصقته في حقل ${providerArabicName(provider)} بالخطأ. انقله إلى حقل ${providerArabicName(owner)}، وضع هنا مفتاح ${providerArabicName(provider)} (يبدأ بـ ${expectedKeyPrefix(provider)})."
+    }
+    return "⚠️ هذا المفتاح لا يبدو مفتاح ${providerArabicName(provider)} — المفتاح الصحيح يبدأ بـ ${expectedKeyPrefix(provider)}."
+}
+
+fun KeyField(provider: String, title: String, where: String, key: String, onKey: (String) -> Unit, model: String, onModel: (String) -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -347,6 +389,11 @@ fun KeyField(title: String, where: String, key: String, onKey: (String) -> Unit,
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                 visualTransformation = PasswordVisualTransformation()
             )
+            val warning = keyWarning(provider, key)
+            if (warning != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(warning, fontSize = 13.sp, color = Color(0xFFB00020), fontWeight = FontWeight.Bold)
+            }
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedTextField(
                 value = model, onValueChange = onModel,
@@ -1012,15 +1059,20 @@ fun AiHubApp() {
                     color = Color(0xFF555555)
                 )
                 Text(
+                    "بداية كل مفتاح ثابتة: OpenAI يبدأ بـ sk-، وGrok يبدأ بـ xai-، وClaude يبدأ بـ sk-ant-، وGemini يبدأ بـ AIza أو AQ. (مفاتيح Gemini الجديدة من AI Studio تبدأ بـ AQ.). إن لصقت مفتاحاً في حقل شركة أخرى سيظهر تحذير أحمر تحت الحقل — صحّحه قبل الحفظ.",
+                    fontSize = 13.sp,
+                    color = Color(0xFF555555)
+                )
+                Text(
                     "Meta AI وAntigravity بلا API محادثة رسمي، لذلك لا حقل لهما هنا ويبقى إرسالهما يدوياً.",
                     fontSize = 13.sp,
                     color = Color(0xFF555555)
                 )
             }
-            item { KeyField("OpenAI — ChatGPT", "platform.openai.com/api-keys", keyOpenAi, { keyOpenAi = it }, modelOpenAi, { modelOpenAi = it }) }
-            item { KeyField("xAI — Grok", "console.x.ai", keyXai, { keyXai = it }, modelXai, { modelXai = it }) }
-            item { KeyField("Google — Gemini", "aistudio.google.com/apikey", keyGemini, { keyGemini = it }, modelGemini, { modelGemini = it }) }
-            item { KeyField("Anthropic — Claude", "console.anthropic.com", keyAnthropic, { keyAnthropic = it }, modelAnthropic, { modelAnthropic = it }) }
+            item { KeyField("openai", "OpenAI — ChatGPT", "platform.openai.com/api-keys", keyOpenAi, { keyOpenAi = it }, modelOpenAi, { modelOpenAi = it }) }
+            item { KeyField("xai", "xAI — Grok", "console.x.ai", keyXai, { keyXai = it }, modelXai, { modelXai = it }) }
+            item { KeyField("gemini", "Google — Gemini", "aistudio.google.com/apikey", keyGemini, { keyGemini = it }, modelGemini, { modelGemini = it }) }
+            item { KeyField("anthropic", "Anthropic — Claude", "console.anthropic.com", keyAnthropic, { keyAnthropic = it }, modelAnthropic, { modelAnthropic = it }) }
             item {
                 Button(
                     onClick = {
@@ -1030,7 +1082,17 @@ fun AiHubApp() {
                             .putString("key_gemini", keyGemini.trim()).putString("model_gemini", modelGemini.trim())
                             .putString("key_anthropic", keyAnthropic.trim()).putString("model_anthropic", modelAnthropic.trim())
                             .apply()
-                        Toast.makeText(context, "تم حفظ المفاتيح في التطبيق فقط", Toast.LENGTH_SHORT).show()
+                        val badKey = listOf(
+                            keyWarning("openai", keyOpenAi),
+                            keyWarning("xai", keyXai),
+                            keyWarning("gemini", keyGemini),
+                            keyWarning("anthropic", keyAnthropic)
+                        ).firstOrNull { it != null }
+                        if (badKey != null) {
+                            Toast.makeText(context, "تم الحفظ — لكن انتبه: $badKey", Toast.LENGTH_LONG).show()
+                        } else {
+                            Toast.makeText(context, "تم حفظ المفاتيح في التطبيق فقط", Toast.LENGTH_SHORT).show()
+                        }
                         screen = "home"
                     },
                     modifier = Modifier.fillMaxWidth()
