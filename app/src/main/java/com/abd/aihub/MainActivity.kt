@@ -484,7 +484,8 @@ fun KeyField(provider: String, title: String, where: String, key: String, onKey:
                 modifier = Modifier.fillMaxWidth(), singleLine = true
             )
             // v1.8 — الاستهلاك الإجمالي (يُقرأ عند فتح الشاشة، ويُصفَّر من زر التصفير)
-            val tokens = remember(tokensVersion) { prefs(LocalContext.current).getLong("tokens_$provider", 0L) }
+            val ctx = LocalContext.current
+            val tokens = remember(tokensVersion) { prefs(ctx).getLong("tokens_$provider", 0L) }
             if (tokens > 0) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text("📊 الاستهلاك الإجمالي عبر API: $tokens رمز", fontSize = 12.sp, color = Color(0xFF555555))
