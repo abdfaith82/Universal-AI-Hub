@@ -264,10 +264,12 @@ fun prefs(context: Context) = context.getSharedPreferences("aihub_keys", Context
 fun getKey(context: Context, name: String): String = prefs(context).getString(name, "").orEmpty()
 // v1.6 — ترحيل أسماء نماذج تقاعدت عند أصحابها: الاسم المحفوظ
 // القديم يُستبدل تلقائياً بالبديل الحالي، فلا يعود 404.
+// v1.8.1: كلود سونيت 4.5 يتقاعد من API أنثروبيك في 30 تشرين الثاني 2026.
 fun migratedModel(saved: String): String = when (saved.trim()) {
     "grok-4" -> "grok-4.3"
     "gemini-2.5-flash" -> "gemini-3.5-flash-lite"
     "gemini-2.5-pro" -> "gemini-3.8-flash"
+    "claude-sonnet-4-5-20250929", "claude-sonnet-4-5" -> "claude-sonnet-5-5"
     else -> saved
 }
 fun getModel(context: Context, provider: String, default: String): String {
@@ -285,7 +287,7 @@ fun defaultModel(provider: String): String = when (provider) {
     "openai" -> "gpt-4o-mini"
     "xai" -> "grok-4.3"
     "gemini" -> "gemini-3.5-flash-lite"
-    "anthropic" -> "claude-sonnet-4-5-20250929"
+    "anthropic" -> "claude-sonnet-5-5"
     else -> ""
 }
 
