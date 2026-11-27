@@ -798,19 +798,6 @@ fun AiHubApp() {
         if (uri != null) importBackupFrom(uri)
     }
 
-    // v1.9 — حفظ التقرير المدمج كملف Markdown (على طريقة Kimi: النتيجة ملف لا نص فقط)
-    val reportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
-        if (uri != null) scope.launch(Dispatchers.IO) {
-            try {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(mergedReport.toByteArray(Charsets.UTF_8)) }
-                    ?: throw Exception("تعذّر فتح الملف للكتابة")
-                withContext(Dispatchers.Main) { Toast.makeText(context, "تم حفظ التقرير كملف", Toast.LENGTH_SHORT).show() }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) { Toast.makeText(context, "فشل حفظ التقرير", Toast.LENGTH_LONG).show() }
-            }
-        }
-    }
-
     fun exportBackupClicked() {
         if (backupPassword.isNotBlank() && backupPassword.length < 8) {
             Toast.makeText(context, "كلمة سر النسخة 8 أحرف على الأقل", Toast.LENGTH_LONG).show()
@@ -830,6 +817,19 @@ fun AiHubApp() {
     var taskType by remember { mutableStateOf("بحث") }
     val subTasks = remember { mutableStateListOf<SubTask>() }
     var mergedReport by remember { mutableStateOf("") }
+
+    // v1.9 — حفظ التقرير المدمج كملف Markdown (على طريقة Kimi: النتيجة ملف لا نص فقط)
+    val reportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        if (uri != null) scope.launch(Dispatchers.IO) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(mergedReport.toByteArray(Charsets.UTF_8)) }
+                    ?: throw Exception("تعذّر فتح الملف للكتابة")
+                withContext(Dispatchers.Main) { Toast.makeText(context, "تم حفظ التقرير كملف", Toast.LENGTH_SHORT).show() }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { Toast.makeText(context, "فشل حفظ التقرير", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
 
     // v1.5 — النموذج القائد: نموذج (بمفتاح API) يخطط التقسيم بنفسه
     // ثم يدمج نتائج باقي النماذج في تقرير واحد. بلا قائد يبقى
