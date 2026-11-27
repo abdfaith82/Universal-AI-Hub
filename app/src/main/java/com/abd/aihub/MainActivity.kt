@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
@@ -14,7 +15,9 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,6 +64,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -277,7 +289,7 @@ fun defaultModel(provider: String): String = when (provider) {
     else -> ""
 }
 
-suspend fun callApi(provider: String, apiKey: String, model: String, prompt: String): String = withContext(Dispatchers.IO) {
+suspend fun callApi(context: Context, provider: String, apiKey: String, model: String, prompt: String): String = withContext(Dispatchers.IO) {
     try {
         val urlStr: String
         val headers: Map<String, String>
@@ -320,6 +332,18 @@ suspend fun callApi(provider: String, apiKey: String, model: String, prompt: Str
         val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText().orEmpty()
         if (code !in 200..299) return@withContext "خطأ API ($code): ${text.take(300)}"
         val json = JSONObject(text)
+        // v1.8 — تسجيل الاستهلاك: كل مزوّد يردّ عدد الرموز المستعملة في ردّه
+        try {
+            val totalTokens = when (provider) {
+                "anthropic" -> json.optJSONObject("usage")?.let { it.optInt("input_tokens", 0) + it.optInt("output_tokens", 0) } ?: 0
+                "gemini" -> json.optJSONObject("usageMetadata")?.optInt("totalTokenCount", 0) ?: 0
+                else -> json.optJSONObject("usage")?.optInt("total_tokens", 0) ?: 0
+            }
+            if (totalTokens > 0) {
+                val p = context.getSharedPreferences("aihub_keys", Context.MODE_PRIVATE)
+                p.edit().putLong("tokens_$provider", p.getLong("tokens_$provider", 0L) + totalTokens).apply()
+            }
+        } catch (e: Exception) { /* الاستهلاك معلومة إضافية — لا يوقف الإرسال */ }
         when (provider) {
             "anthropic" -> json.getJSONArray("content").getJSONObject(0).getString("text")
             "gemini" -> json.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
@@ -328,6 +352,65 @@ suspend fun callApi(provider: String, apiKey: String, model: String, prompt: Str
     } catch (e: Exception) {
         "خطأ في الاتصال: ${e.message}"
     }
+}
+
+// v1.8 — النسخة الاحتياطية للمفاتيح: ملف JSON تختار مكانه بنفسك من
+// منتقي ملفات النظام، ومفاتيحك فيه مشفّرة بكلمة سر تختارها
+// (AES-256-GCM، والمفتاح مشتق من كلمة السر بـ PBKDF2-HMAC-SHA256
+// بـ 600 ألف تكرار + ملح عشوائي). بلا كلمة سر يخرج الملف نصاً
+// صريحاً — فقط بعد تأكيد صريح منك. إن نسيت كلمة السر لا يمكن
+// استرجاع المفاتيح من النسخة أبداً — ولا حتى من التطبيق.
+fun b64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
+fun unb64(s: String): ByteArray = Base64.decode(s, Base64.NO_WRAP)
+
+fun deriveBackupKey(password: String, salt: ByteArray): SecretKeySpec {
+    val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+    val spec = PBEKeySpec(password.toCharArray(), salt, 600_000, 256)
+    return SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
+}
+
+fun encryptBackupJson(plainJson: String, password: String): JSONObject {
+    val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+    val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, deriveBackupKey(password, salt), GCMParameterSpec(128, iv))
+    val ct = cipher.doFinal(plainJson.toByteArray(Charsets.UTF_8))
+    return JSONObject().put("salt", b64(salt)).put("iv", b64(iv)).put("ciphertext", b64(ct))
+}
+
+fun decryptBackupJson(envelope: JSONObject, password: String): String {
+    val salt = unb64(envelope.getString("salt"))
+    val iv = unb64(envelope.getString("iv"))
+    val ct = unb64(envelope.getString("ciphertext"))
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, deriveBackupKey(password, salt), GCMParameterSpec(128, iv))
+    return String(cipher.doFinal(ct), Charsets.UTF_8)
+}
+
+fun backupInnerJson(context: Context): JSONObject {
+    val inner = JSONObject()
+    listOf("openai", "xai", "gemini", "anthropic").forEach { p ->
+        inner.put("key_$p", getKey(context, "key_$p"))
+        inner.put("model_$p", getModel(context, p, defaultModel(p)))
+    }
+    return inner
+}
+
+fun buildBackupEnvelope(context: Context, password: String): JSONObject {
+    val env = JSONObject()
+        .put("formatVersion", 1)
+        .put("app", "AI Hub")
+        .put("exportedAt", System.currentTimeMillis())
+    if (password.isNotBlank()) {
+        val enc = encryptBackupJson(backupInnerJson(context).toString(), password)
+        env.put("encrypted", true)
+            .put("salt", enc.getString("salt"))
+            .put("iv", enc.getString("iv"))
+            .put("ciphertext", enc.getString("ciphertext"))
+    } else {
+        env.put("encrypted", false).put("data", backupInnerJson(context))
+    }
+    return env
 }
 
 // v1.7 — التحقق من صيغة المفتاح قبل الحفظ: كل شركة لها بداية مفتاح
@@ -373,7 +456,7 @@ fun keyWarning(provider: String, key: String): String? {
 }
 
 @Composable
-fun KeyField(provider: String, title: String, where: String, key: String, onKey: (String) -> Unit, model: String, onModel: (String) -> Unit) {
+fun KeyField(provider: String, title: String, where: String, key: String, onKey: (String) -> Unit, model: String, onModel: (String) -> Unit, tokensVersion: Int) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -400,6 +483,12 @@ fun KeyField(provider: String, title: String, where: String, key: String, onKey:
                 label = { Text("اسم النموذج") },
                 modifier = Modifier.fillMaxWidth(), singleLine = true
             )
+            // v1.8 — الاستهلاك الإجمالي (يُقرأ عند فتح الشاشة، ويُصفَّر من زر التصفير)
+            val tokens = remember(tokensVersion) { prefs(LocalContext.current).getLong("tokens_$provider", 0L) }
+            if (tokens > 0) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text("📊 الاستهلاك الإجمالي عبر API: $tokens رمز", fontSize = 12.sp, color = Color(0xFF555555))
+            }
         }
     }
 }
@@ -479,6 +568,139 @@ fun AiHubApp() {
     var modelXai by remember { mutableStateOf(getModel(context, "xai", defaultModel("xai"))) }
     var modelGemini by remember { mutableStateOf(getModel(context, "gemini", defaultModel("gemini"))) }
     var modelAnthropic by remember { mutableStateOf(getModel(context, "anthropic", defaultModel("anthropic"))) }
+
+    // v1.8 — النسخة الاحتياطية للمفاتيح
+    var backupPassword by remember { mutableStateOf("") }
+    var confirmPlainExport by remember { mutableStateOf(false) }
+    var backupMessage by remember { mutableStateOf("") }
+    var pendingImport by remember { mutableStateOf<JSONObject?>(null) }
+    var importPassword by remember { mutableStateOf("") }
+    var tokenResetTick by remember { mutableStateOf(0) }
+
+    fun exportBackupTo(uri: Uri) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val json = buildBackupEnvelope(context, backupPassword)
+                context.contentResolver.openOutputStream(uri)?.use { it.write(json.toString(2).toByteArray(Charsets.UTF_8)) }
+                    ?: throw Exception("تعذّر فتح الملف للكتابة")
+                withContext(Dispatchers.Main) {
+                    confirmPlainExport = false
+                    backupMessage = if (backupPassword.isBlank()) "✅ تم حفظ نسخة غير مشفّرة — احتفظ بالملف في مكان آمن، ففيه مفاتيحك." else "✅ تم حفظ النسخة الاحتياطية المشفّرة — احتفظ بكلمة السر، فبدونها لا تُسترجع."
+                    Toast.makeText(context, "تم حفظ النسخة الاحتياطية", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    backupMessage = "❌ فشل التصدير: ${e.message}"
+                    Toast.makeText(context, "فشل التصدير: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    fun applyImportData(data: JSONObject) {
+        var imported = 0
+        var skipped = 0
+        val currentKeys = mapOf("openai" to keyOpenAi, "xai" to keyXai, "gemini" to keyGemini, "anthropic" to keyAnthropic)
+        val currentModels = mapOf("openai" to modelOpenAi, "xai" to modelXai, "gemini" to modelGemini, "anthropic" to modelAnthropic)
+        val newKeys = mutableMapOf<String, String>()
+        val newModels = mutableMapOf<String, String>()
+        listOf("openai", "xai", "gemini", "anthropic").forEach { p ->
+            val k = data.optString("key_$p", "")
+            if (k.isNotBlank()) {
+                if (currentKeys[p].isNullOrBlank()) { newKeys[p] = k; imported++ } else skipped++
+            }
+            val m = data.optString("model_$p", "")
+            if (m.isNotBlank() && currentModels[p].isNullOrBlank()) newModels[p] = m
+        }
+        if (newKeys["openai"] != null) keyOpenAi = newKeys["openai"]!!
+        if (newKeys["xai"] != null) keyXai = newKeys["xai"]!!
+        if (newKeys["gemini"] != null) keyGemini = newKeys["gemini"]!!
+        if (newKeys["anthropic"] != null) keyAnthropic = newKeys["anthropic"]!!
+        if (newModels["openai"] != null) modelOpenAi = newModels["openai"]!!
+        if (newModels["xai"] != null) modelXai = newModels["xai"]!!
+        if (newModels["gemini"] != null) modelGemini = newModels["gemini"]!!
+        if (newModels["anthropic"] != null) modelAnthropic = newModels["anthropic"]!!
+        pendingImport = null
+        backupMessage = if (imported == 0 && skipped == 0) "لم يوجد أي مفتاح في النسخة."
+            else "✅ تم استرجاع $imported مفتاح جديد" + (if (skipped > 0) " — وتُرك $skipped مفتاح موجود (لم يُستبدل)." else ".") + " اضغط «💾 حفظ المفاتيح» لتثبيت الاسترجاع."
+        Toast.makeText(context, backupMessage, Toast.LENGTH_LONG).show()
+    }
+
+    fun decryptPendingImport() {
+        val env = pendingImport ?: return
+        scope.launch(Dispatchers.IO) {
+            try {
+                val plain = decryptBackupJson(env, importPassword)
+                val data = JSONObject(plain)
+                withContext(Dispatchers.Main) { applyImportData(data) }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    backupMessage = "❌ كلمة السر خاطئة — لم يتغير شيء. حاول مجدداً."
+                    Toast.makeText(context, "كلمة السر خاطئة", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    fun importBackupFrom(uri: Uri) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
+                val env = JSONObject(text)
+                if (env.optInt("formatVersion", -1) != 1 || env.optString("app") != "AI Hub") {
+                    withContext(Dispatchers.Main) {
+                        backupMessage = "❌ هذا ليس ملف نسخة AI Hub."
+                        Toast.makeText(context, "هذا ليس ملف نسخة AI Hub", Toast.LENGTH_LONG).show()
+                    }
+                    return@launch
+                }
+                withContext(Dispatchers.Main) {
+                    if (env.optBoolean("encrypted", false)) {
+                        pendingImport = env
+                        importPassword = ""
+                        backupMessage = "🔒 هذه النسخة مشفّرة — أدخل كلمة سر النسخة ثم اضغط «فك التشفير واستيراد»."
+                    } else {
+                        applyImportData(env.optJSONObject("data") ?: JSONObject())
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    backupMessage = "❌ تعذّرت قراءة النسخة: ${e.message}"
+                    Toast.makeText(context, "تعذّرت قراءة النسخة", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    fun resetTokenCounters() {
+        prefs(context).edit()
+            .putLong("tokens_openai", 0L).putLong("tokens_xai", 0L)
+            .putLong("tokens_gemini", 0L).putLong("tokens_anthropic", 0L).apply()
+        tokenResetTick++
+        Toast.makeText(context, "تم تصفير عداد الاستهلاك", Toast.LENGTH_SHORT).show()
+    }
+
+    // منتقي ملفات النظام (بعد تعريف الدوال التي يستدعيها)
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) exportBackupTo(uri)
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importBackupFrom(uri)
+    }
+
+    fun exportBackupClicked() {
+        if (backupPassword.isNotBlank() && backupPassword.length < 8) {
+            Toast.makeText(context, "كلمة سر النسخة 8 أحرف على الأقل", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (backupPassword.isBlank() && !confirmPlainExport) {
+            confirmPlainExport = true
+            backupMessage = "⚠️ بدون كلمة سر ستكون النسخة غير مشفّرة — أي شخص يجد الملف يستطيع استعمال مفاتيحك. اضغط «تصدير بدون تشفير» للتأكيد، أو اكتب كلمة سر أولاً."
+            return
+        }
+        val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        exportLauncher.launch("ai-hub-backup-$dateStr.json")
+    }
 
     // حالة مقسّم المهام
     var mainTask by remember { mutableStateOf("") }
@@ -655,7 +877,7 @@ fun AiHubApp() {
                                             conductorPlanning = true
                                             scope.launch {
                                                 val modelName = getModel(context, cProvider, defaultModel(cProvider))
-                                                val plan = callApi(cProvider, cKey, modelName, conductorPlanPrompt(mainTask, taskType))
+                                                val plan = callApi(context, cProvider, cKey, modelName, conductorPlanPrompt(mainTask, taskType))
                                                 conductorPlanning = false
                                                 val parsed = parseConductorPlan(plan, mainTask)
                                                 subTasks.clear()
@@ -864,7 +1086,7 @@ fun AiHubApp() {
                                     scope.launch {
                                         val key = getKey(context, "key_$provider")
                                         val modelName = getModel(context, provider, defaultModel(provider))
-                                        val answer = callApi(provider, key, modelName, task.prompt)
+                                        val answer = callApi(context, provider, key, modelName, task.prompt)
                                         sending.remove(index)
                                         val current = subTasks[index]
                                         if (answer.startsWith("خطأ")) {
@@ -922,7 +1144,7 @@ fun AiHubApp() {
                                             subTasks[index] = task.copy(status = "يُرسل تلقائياً عبر API…")
                                             async {
                                                 val modelName = getModel(context, provider, defaultModel(provider))
-                                                val answer = callApi(provider, key, modelName, task.prompt)
+                                                val answer = callApi(context, provider, key, modelName, task.prompt)
                                                 index to answer
                                             }
                                         }
@@ -945,7 +1167,7 @@ fun AiHubApp() {
                                 if (cIdxDone != null && cProviderDone != null && cKeyDone.isNotBlank() && subTasks.any { it.result.isNotBlank() }) {
                                     mergedReport = "⏳ القائد (${services[cIdxDone].name}) يدمج النتائج…"
                                     val cModelDone = getModel(context, cProviderDone, defaultModel(cProviderDone))
-                                    val merged = callApi(cProviderDone, cKeyDone, cModelDone, conductorMergePrompt())
+                                    val merged = callApi(context, cProviderDone, cKeyDone, cModelDone, conductorMergePrompt())
                                     mergedReport = if (merged.startsWith("خطأ")) buildReport() else merged
                                     Toast.makeText(context, "اكتمل الإرسال التلقائي — والقائد دمج النتائج في التقرير", Toast.LENGTH_LONG).show()
                                 } else {
@@ -993,7 +1215,7 @@ fun AiHubApp() {
                                     scope.launch {
                                         val key = getKey(context, "key_$p")
                                         val modelName = getModel(context, p, defaultModel(p))
-                                        val answer = callApi(p, key, modelName, conductorMergePrompt())
+                                        val answer = callApi(context, p, key, modelName, conductorMergePrompt())
                                         conductorMerging = false
                                         if (answer.startsWith("خطأ")) {
                                             mergedReport = buildReport()
@@ -1030,6 +1252,18 @@ fun AiHubApp() {
                                 onClick = { copyText(mergedReport, "تم نسخ التقرير الكامل") },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("📋 نسخ التقرير الكامل") }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, mergedReport)
+                                        putExtra(Intent.EXTRA_SUBJECT, "تقرير AI Hub")
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "مشاركة التقرير"))
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("📤 مشاركة التقرير") }
                         }
                     }
                 }
@@ -1069,10 +1303,66 @@ fun AiHubApp() {
                     color = Color(0xFF555555)
                 )
             }
-            item { KeyField("openai", "OpenAI — ChatGPT", "platform.openai.com/api-keys", keyOpenAi, { keyOpenAi = it }, modelOpenAi, { modelOpenAi = it }) }
-            item { KeyField("xai", "xAI — Grok", "console.x.ai", keyXai, { keyXai = it }, modelXai, { modelXai = it }) }
-            item { KeyField("gemini", "Google — Gemini", "aistudio.google.com/apikey", keyGemini, { keyGemini = it }, modelGemini, { modelGemini = it }) }
-            item { KeyField("anthropic", "Anthropic — Claude", "console.anthropic.com", keyAnthropic, { keyAnthropic = it }, modelAnthropic, { modelAnthropic = it }) }
+            item { KeyField("openai", "OpenAI — ChatGPT", "platform.openai.com/api-keys", keyOpenAi, { keyOpenAi = it }, modelOpenAi, { modelOpenAi = it }, tokenResetTick) }
+            item { KeyField("xai", "xAI — Grok", "console.x.ai", keyXai, { keyXai = it }, modelXai, { modelXai = it }, tokenResetTick) }
+            item { KeyField("gemini", "Google — Gemini", "aistudio.google.com/apikey", keyGemini, { keyGemini = it }, modelGemini, { modelGemini = it }, tokenResetTick) }
+            item { KeyField("anthropic", "Anthropic — Claude", "console.anthropic.com", keyAnthropic, { keyAnthropic = it }, modelAnthropic, { modelAnthropic = it }, tokenResetTick) }
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("💾 نسخة احتياطية من المفاتيح", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "احفظ مفاتيحك وأسماء نماذجك في ملف على هاتفك، واسترجعها بعد إعادة التثبيت أو على هاتف آخر. اكتب كلمة سر وستُشفَّر النسخة بها (AES-256) — وإن نسيت كلمة السر لا يمكن استرجاع المفاتيح من النسخة أبداً.",
+                            fontSize = 13.sp,
+                            color = Color(0xFF444444)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = backupPassword, onValueChange = { backupPassword = it },
+                            label = { Text("كلمة سر النسخة (8 أحرف على الأقل)") },
+                            modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            visualTransformation = PasswordVisualTransformation()
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = { exportBackupClicked() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (confirmPlainExport) "⚠️ تصدير بدون تشفير — أفهم الخطر" else "💾 تصدير نسخة احتياطية") }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { importLauncher.launch(arrayOf("application/json")) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("📥 استرجاع من نسخة") }
+                        if (pendingImport != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = importPassword, onValueChange = { importPassword = it },
+                                label = { Text("كلمة سر النسخة") },
+                                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                                visualTransformation = PasswordVisualTransformation()
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = { decryptPendingImport() },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("🔓 فك التشفير واستيراد") }
+                        }
+                        if (backupMessage.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(backupMessage, fontSize = 13.sp, color = Color(0xFF333333))
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { resetTokenCounters() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("📊 تصفير عداد الاستهلاك") }
+                    }
+                }
+            }
             item {
                 Button(
                     onClick = {
