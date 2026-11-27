@@ -83,7 +83,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 
 // تطبيق أصلي بالكامل: كود جديد، وتصميم جديد، ولا ينسخ كود أي تطبيق آخر.
-// الفكرة: مركز واحد يفتح المواقع الرسمية للمساعدات الستة داخل التطبيق
+// الفكرة: مركز واحد يفتح المواقع الرسمية للمساعدات الثمانية داخل التطبيق
 // (WebView)، وتسجّل الدخول أنت بنفسك بحسابك في كل موقع — بلا أتمتة
 // لتسجيل الدخول وبلا سرقة جلسات وبلا نسخ شعارات.
 // v1.1 — مقسّم المهام: المهمة الرئيسية تُقسَّم محلياً (قوالب مهنية حسب
@@ -148,6 +148,20 @@ fun servicesList() = listOf(
         "منصة جوجل لبرمجة الوكلاء: يكتب الكود ويشغّله ويختبره بنفسه.",
         "الأفضل للبرمجة الاحترافية بوكلاء مستقلين.",
         "سطح مكتب فقط (ويندوز/ماك/لينكس) — بلا تطبيق أندرويد، وتديره من الهاتف عبر واجهة التحكم عن بعد في الموقع."
+    ),
+    AiService(
+        "deepseek", "DeepSeek", "DeepSeek", "https://chat.deepseek.com",
+        Color(0xFF4D6BFE), "De",
+        "التفكير العميق والبرمجة بأرخص الأسعار — نموذج الاستدلال الصيني الأشهر.",
+        "الأفضل للبرمجة والتفكير العميق بأقل تكلفة.",
+        "مجاني على الموقع؛ الـ API مدفوع مسبقاً وأسعاره من الأرخص."
+    ),
+    AiService(
+        "qwen", "Qwen", "Alibaba", "https://chat.qwen.ai",
+        Color(0xFF615CED), "Qw",
+        "نموذج علي بابا: سياق مليون رمز، وملفات طويلة وقدرات وكلاء.",
+        "الأفضل للملفات الطويلة جداً والمهام متعددة الخطوات.",
+        "مجاني على الموقع؛ الـ API بمليون رمز مجاني 90 يوماً (سنغافورة)."
     )
 )
 
@@ -160,7 +174,7 @@ data class SubTask(
     val status: String = "لم يُرسل"
 )
 
-// كل نوع مهمة يُقسَّم إلى 6 أدوار مهنية، وكل دور يُسند إلى النموذج
+// كل نوع مهمة يُقسَّم إلى 8 أدوار مهنية، وكل دور يُسند إلى النموذج
 // الأقوى فيه. التقسيم محلي بالكامل — قوالب ثابتة يملؤها نص مهمتك.
 fun splitTask(mainTask: String, type: String): List<SubTask> {
     // (الدور بالعربية، رقم النموذج، التعليمات بالإنجليزية لأن النماذج
@@ -172,7 +186,9 @@ fun splitTask(mainTask: String, type: String): List<SubTask> {
             Triple("التحليل العميق والمقارنة", 3, "Analyse deeply: compare viewpoints, pros and cons, and hidden assumptions. Cover only this part."),
             Triple("الأفكار والزوايا الإبداعية", 0, "Suggest creative ideas, fresh angles and unexpected approaches. Cover only this part."),
             Triple("ملخص مبسط للمبتدئين", 4, "Explain it simply for a complete beginner, with a short everyday example. Cover only this part."),
-            Triple("خطة عمل من النتائج", 0, "Turn the findings into a practical step-by-step action plan with priorities. Cover only this part.")
+            Triple("خطة عمل من النتائج", 0, "Turn the findings into a practical step-by-step action plan with priorities. Cover only this part."),
+            Triple("التدقيق المنطقي والاستدلال العميق", 6, "Reason deeply and verify the logic step by step: check every claim, expose gaps, and correct errors. Cover only this part."),
+            Triple("الملفات الطويلة والمصادر", 7, "Handle long documents and sources: extract the key passages and organise them with references. Cover only this part.")
         )
         "كتابة" -> listOf(
             Triple("الهيكل والمسودة الرئيسية", 3, "Write the main draft with a clear structure: introduction, body sections and conclusion. Cover only this part."),
@@ -180,7 +196,9 @@ fun splitTask(mainTask: String, type: String): List<SubTask> {
             Triple("تدقيق الحقائق والأرقام", 2, "Check the facts and figures carefully, correct any error, and flag anything uncertain. Cover only this part."),
             Triple("أمثلة وقصص حديثة", 1, "Add fresh, recent real examples and short stories that support the text. Cover only this part."),
             Triple("نسخة مختصرة للنشر", 4, "Produce a short punchy version suitable for posting, keeping the key points. Cover only this part."),
-            Triple("المراجعة النهائية والتدقيق", 3, "Do a final review: fix language, grammar and flow, and list what you changed. Cover only this part.")
+            Triple("المراجعة النهائية والتدقيق", 3, "Do a final review: fix language, grammar and flow, and list what you changed. Cover only this part."),
+            Triple("الصياغة الإبداعية البديلة", 6, "Write a bold creative alternative version with a different voice and structure. Cover only this part."),
+            Triple("النسخة الطويلة المفصلة", 7, "Write the full long detailed version, expanding every point with examples. Cover only this part.")
         )
         "برمجة" -> listOf(
             Triple("تحليل المتطلبات والتصميم", 3, "Analyse the requirements and design the solution: components, data flow and key decisions. No code yet. Cover only this part."),
@@ -188,7 +206,9 @@ fun splitTask(mainTask: String, type: String): List<SubTask> {
             Triple("المكتبات والبدائل", 2, "List the best libraries and alternative approaches, with pros and cons of each. Cover only this part."),
             Triple("الأخطاء الشائعة وأحدث الممارسات", 1, "List the common pitfalls and the latest best practices for this task. Cover only this part."),
             Triple("شرح الكود ببساطة", 4, "Explain the code simply, step by step, as if teaching a beginner. Cover only this part."),
-            Triple("التنفيذ والاختبار كوكيل", 5, "Act as a coding agent: give the full implementation plan, the files to create, and the tests to run to verify it works. Cover only this part.")
+            Triple("التنفيذ والاختبار كوكيل", 5, "Act as a coding agent: give the full implementation plan, the files to create, and the tests to run to verify it works. Cover only this part."),
+            Triple("مراجعة الكود واكتشاف الأخطاء", 6, "Review code critically: find bugs, edge cases, security issues and performance problems, with fixes. Cover only this part."),
+            Triple("الحلول البديلة والمقارنة التقنية", 7, "Compare alternative technical solutions in depth: trade-offs, cost and when to choose each. Cover only this part.")
         )
         else -> listOf( // تحليل عام
             Triple("جمع المعلومات الأساسية", 2, "Gather the essential facts and figures about this topic, organised with headings. Cover only this part."),
@@ -196,7 +216,9 @@ fun splitTask(mainTask: String, type: String): List<SubTask> {
             Triple("الرأي العام والاتجاهات", 1, "Summarise public opinion and current trends around this topic. Cover only this part."),
             Triple("الحلول المقترحة", 0, "Propose practical solutions, ranked by impact and ease. Cover only this part."),
             Triple("الملخص التنفيذي", 4, "Write a short executive summary a busy person can read in one minute. Cover only this part."),
-            Triple("خطة العمل", 0, "Turn everything into a concrete action plan with steps, order and priorities. Cover only this part.")
+            Triple("خطة العمل", 0, "Turn everything into a concrete action plan with steps, order and priorities. Cover only this part."),
+            Triple("التدقيق والتحقق من الاستنتاجات", 6, "Verify every conclusion rigorously: re-check the evidence, find counter-examples, and state confidence. Cover only this part."),
+            Triple("السيناريوهات المستقبلية", 7, "Lay out future scenarios: best case, worst case and most likely, with early warning signs. Cover only this part.")
         )
     }
     return roles.map { (role, model, instruction) ->
@@ -211,21 +233,21 @@ fun splitTask(mainTask: String, type: String): List<SubTask> {
 
 // ===== v1.5 — النموذج القائد =====
 // القائد نموذج (عبر API الرسمي) يخطط التقسيم بنفسه بدل القوالب
-// الثابتة: يستلم المهمة الرئيسية ويعيد 6 أسطر بصيغة صارمة
+// الثابتة: يستلم المهمة الرئيسية ويعيد 8 أسطر بصيغة صارمة
 // "عنوان عربي قصير | ModelName | تعليمات إنجليزية مفصلة".
 // التطبيق يحلل الأسطر إلى مهام فرعية، وإن تعذّر فهمها (أقل من
 // سطرين صالحين) يعود إلى التقسيم المحلي splitTask.
 fun conductorPlanPrompt(mainTask: String, type: String): String =
-    "You are the lead coordinator of a team of AI models: ChatGPT, Grok, Gemini and Claude.\n" +
+    "You are the lead coordinator of a team of AI models: ChatGPT, Grok, Gemini, Claude, DeepSeek and Qwen.\n" +
     "Main task: " + mainTask + "\nTask type: " + type + "\n" +
-    "Split this task into exactly 6 subtasks, one per line, and assign each to the model best suited for it (use each model's strengths; you may reuse a model).\n" +
-    "Reply with ONLY the 6 lines, no introduction, no markdown, no bold markers, no code fences.\n" +
+    "Split this task into exactly 8 subtasks, one per line, and assign each to the model best suited for it (use each model's strengths; you may reuse a model).\n" +
+    "Reply with ONLY the 8 lines, no introduction, no markdown, no bold markers, no code fences.\n" +
     "Each line must have exactly this format:\n" +
     "Short Arabic role title | ModelName | Detailed English instruction for that subtask\n" +
     "Each instruction must end with: Answer in Arabic, with clear headings."
 
 fun parseConductorPlan(text: String, mainTask: String): List<SubTask> {
-    val models = mapOf("chatgpt" to 0, "gpt" to 0, "grok" to 1, "gemini" to 2, "claude" to 3)
+    val models = mapOf("chatgpt" to 0, "gpt" to 0, "grok" to 1, "gemini" to 2, "claude" to 3, "deepseek" to 6, "qwen" to 7)
     val out = mutableListOf<SubTask>()
     for (raw in text.lines()) {
         var line = raw.trim()
@@ -246,7 +268,7 @@ fun parseConductorPlan(text: String, mainTask: String): List<SubTask> {
                 prompt = "$instruction\n\nMain task: $mainTask\n\nYour part only: $role.\nAnswer in Arabic, with clear headings."
             )
         )
-        if (out.size >= 6) break
+        if (out.size >= 8) break
     }
     return out
 }
@@ -281,13 +303,26 @@ fun providerFor(modelIndex: Int): String? = when (modelIndex) {
     1 -> "xai"
     2 -> "gemini"
     3 -> "anthropic"
+    6 -> "deepseek"
+    7 -> "qwen"
     else -> null // Meta AI وAntigravity: بلا API محادثة رسمي — يدوي فقط
 }
+
+// v1.9 — الوضع الاقتصادي: أرخص مزوّد صيني لديه مفتاح محفوظ، بالترتيب
+// (Qwen Flash الأرخص، ثم Zhipu Flash، ثم DeepSeek Flash، ثم MiniMax Flash)
+fun cheapProvider(context: Context): String? =
+    listOf("qwen", "zhipu", "deepseek", "minimax").firstOrNull { getKey(context, "key_$it").isNotBlank() }
+
 fun defaultModel(provider: String): String = when (provider) {
     "openai" -> "gpt-4o-mini"
     "xai" -> "grok-4.3"
     "gemini" -> "gemini-3.5-flash-lite"
     "anthropic" -> "claude-sonnet-5-5"
+    "deepseek" -> "deepseek-flash"
+    "qwen" -> "qwen3.7-flash"
+    "kimi" -> "kimi-k3.1-pro"
+    "zhipu" -> "glm-5.3-flash"
+    "minimax" -> "minimax-m3.1-flash"
     else -> ""
 }
 
@@ -310,6 +345,38 @@ suspend fun callApi(context: Context, provider: String, apiKey: String, model: S
             }
             "xai" -> {
                 urlStr = "https://api.x.ai/v1/chat/completions"
+                headers = mapOf("Authorization" to "Bearer $apiKey")
+                body = JSONObject().put("model", model).put("max_tokens", 2000)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt))).toString()
+            }
+            // v1.9 — المزوّدون الصينيون: كلها متوافقة مع OpenAI
+            // (نفس /v1/chat/completions ونفس شكل الطلب والرد)
+            "deepseek" -> {
+                urlStr = "https://api.deepseek.com/v1/chat/completions"
+                headers = mapOf("Authorization" to "Bearer $apiKey")
+                body = JSONObject().put("model", model).put("max_tokens", 2000)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt))).toString()
+            }
+            "qwen" -> {
+                urlStr = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
+                headers = mapOf("Authorization" to "Bearer $apiKey")
+                body = JSONObject().put("model", model).put("max_tokens", 2000)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt))).toString()
+            }
+            "kimi" -> {
+                urlStr = "https://api.moonshot.ai/v1/chat/completions"
+                headers = mapOf("Authorization" to "Bearer $apiKey")
+                body = JSONObject().put("model", model).put("max_tokens", 2000)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt))).toString()
+            }
+            "zhipu" -> {
+                urlStr = "https://api.z.ai/api/paas/v4/chat/completions"
+                headers = mapOf("Authorization" to "Bearer $apiKey")
+                body = JSONObject().put("model", model).put("max_tokens", 2000)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt))).toString()
+            }
+            "minimax" -> {
+                urlStr = "https://api.minimax.io/v1/chat/completions"
                 headers = mapOf("Authorization" to "Bearer $apiKey")
                 body = JSONObject().put("model", model).put("max_tokens", 2000)
                     .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt))).toString()
@@ -391,7 +458,7 @@ fun decryptBackupJson(envelope: JSONObject, password: String): String {
 
 fun backupInnerJson(context: Context): JSONObject {
     val inner = JSONObject()
-    listOf("openai", "xai", "gemini", "anthropic").forEach { p ->
+    listOf("openai", "xai", "gemini", "anthropic", "deepseek", "qwen", "kimi", "zhipu", "minimax").forEach { p ->
         inner.put("key_$p", getKey(context, "key_$p"))
         inner.put("model_$p", getModel(context, p, defaultModel(p)))
     }
@@ -435,6 +502,11 @@ fun providerArabicName(provider: String): String = when (provider) {
     "xai" -> "Grok"
     "gemini" -> "Gemini"
     "anthropic" -> "Claude"
+    "deepseek" -> "DeepSeek"
+    "qwen" -> "Qwen"
+    "kimi" -> "Kimi"
+    "zhipu" -> "Zhipu"
+    "minimax" -> "MiniMax"
     else -> provider
 }
 
@@ -443,6 +515,11 @@ fun expectedKeyPrefix(provider: String): String = when (provider) {
     "xai" -> "xai-"
     "gemini" -> "AIza أو AQ."
     "anthropic" -> "sk-ant-"
+    "deepseek" -> "sk-"
+    "qwen" -> "sk-"
+    "kimi" -> "sk-"
+    "zhipu" -> "مفتاح طويل فيه نقاط"
+    "minimax" -> "مفتاح طويل (يبدأ بـ eyJ)"
     else -> ""
 }
 
@@ -451,6 +528,11 @@ fun keyWarning(provider: String, key: String): String? {
     if (k.isEmpty()) return null
     val owner = detectKeyOwner(k)
     if (owner == provider) return null
+    // v1.9 — مفاتيح sk- تعمل مع OpenAI وDeepSeek وQwen وKimi:
+    // الصيغة واحدة، فلا تحذير بينها (لا يمكن تمييزها بالصيغة).
+    if (owner == "openai" && provider in listOf("deepseek", "qwen", "kimi")) return null
+    // v1.9 — مفاتيح Zhipu وMiniMax رموز طويلة فيها نقاط (JWT).
+    if (provider in listOf("zhipu", "minimax") && k.contains(".") && k.length >= 20) return null
     if (owner != null) {
         return "⚠️ هذا مفتاح ${providerArabicName(owner)} — لصقته في حقل ${providerArabicName(provider)} بالخطأ. انقله إلى حقل ${providerArabicName(owner)}، وضع هنا مفتاح ${providerArabicName(provider)} (يبدأ بـ ${expectedKeyPrefix(provider)})."
     }
@@ -561,16 +643,28 @@ fun AiHubApp() {
     val scope = rememberCoroutineScope()
     val sending = remember { mutableStateListOf<Int>() }
     var sendingAll by remember { mutableStateOf(false) }
+    // v1.9 — الوضع الاقتصادي: الإرسال التلقائي يذهب لأرخص نموذج صيني لديه مفتاح
+    var economyMode by remember { mutableStateOf(false) }
 
     // مفاتيح API (تُقرأ مرة عند فتح التطبيق، وتُحفظ من شاشة المفاتيح)
     var keyOpenAi by remember { mutableStateOf(getKey(context, "key_openai")) }
     var keyXai by remember { mutableStateOf(getKey(context, "key_xai")) }
     var keyGemini by remember { mutableStateOf(getKey(context, "key_gemini")) }
     var keyAnthropic by remember { mutableStateOf(getKey(context, "key_anthropic")) }
+    var keyDeepseek by remember { mutableStateOf(getKey(context, "key_deepseek")) }
+    var keyQwen by remember { mutableStateOf(getKey(context, "key_qwen")) }
+    var keyKimi by remember { mutableStateOf(getKey(context, "key_kimi")) }
+    var keyZhipu by remember { mutableStateOf(getKey(context, "key_zhipu")) }
+    var keyMinimax by remember { mutableStateOf(getKey(context, "key_minimax")) }
     var modelOpenAi by remember { mutableStateOf(getModel(context, "openai", defaultModel("openai"))) }
     var modelXai by remember { mutableStateOf(getModel(context, "xai", defaultModel("xai"))) }
     var modelGemini by remember { mutableStateOf(getModel(context, "gemini", defaultModel("gemini"))) }
     var modelAnthropic by remember { mutableStateOf(getModel(context, "anthropic", defaultModel("anthropic"))) }
+    var modelDeepseek by remember { mutableStateOf(getModel(context, "deepseek", defaultModel("deepseek"))) }
+    var modelQwen by remember { mutableStateOf(getModel(context, "qwen", defaultModel("qwen"))) }
+    var modelKimi by remember { mutableStateOf(getModel(context, "kimi", defaultModel("kimi"))) }
+    var modelZhipu by remember { mutableStateOf(getModel(context, "zhipu", defaultModel("zhipu"))) }
+    var modelMinimax by remember { mutableStateOf(getModel(context, "minimax", defaultModel("minimax"))) }
 
     // v1.8 — النسخة الاحتياطية للمفاتيح
     var backupPassword by remember { mutableStateOf("") }
@@ -603,11 +697,11 @@ fun AiHubApp() {
     fun applyImportData(data: JSONObject) {
         var imported = 0
         var skipped = 0
-        val currentKeys = mapOf("openai" to keyOpenAi, "xai" to keyXai, "gemini" to keyGemini, "anthropic" to keyAnthropic)
-        val currentModels = mapOf("openai" to modelOpenAi, "xai" to modelXai, "gemini" to modelGemini, "anthropic" to modelAnthropic)
+        val currentKeys = mapOf("openai" to keyOpenAi, "xai" to keyXai, "gemini" to keyGemini, "anthropic" to keyAnthropic, "deepseek" to keyDeepseek, "qwen" to keyQwen, "kimi" to keyKimi, "zhipu" to keyZhipu, "minimax" to keyMinimax)
+        val currentModels = mapOf("openai" to modelOpenAi, "xai" to modelXai, "gemini" to modelGemini, "anthropic" to modelAnthropic, "deepseek" to modelDeepseek, "qwen" to modelQwen, "kimi" to modelKimi, "zhipu" to modelZhipu, "minimax" to modelMinimax)
         val newKeys = mutableMapOf<String, String>()
         val newModels = mutableMapOf<String, String>()
-        listOf("openai", "xai", "gemini", "anthropic").forEach { p ->
+        listOf("openai", "xai", "gemini", "anthropic", "deepseek", "qwen", "kimi", "zhipu", "minimax").forEach { p ->
             val k = data.optString("key_$p", "")
             if (k.isNotBlank()) {
                 if (currentKeys[p].isNullOrBlank()) { newKeys[p] = k; imported++ } else skipped++
@@ -619,10 +713,20 @@ fun AiHubApp() {
         if (newKeys["xai"] != null) keyXai = newKeys["xai"]!!
         if (newKeys["gemini"] != null) keyGemini = newKeys["gemini"]!!
         if (newKeys["anthropic"] != null) keyAnthropic = newKeys["anthropic"]!!
+        if (newKeys["deepseek"] != null) keyDeepseek = newKeys["deepseek"]!!
+        if (newKeys["qwen"] != null) keyQwen = newKeys["qwen"]!!
+        if (newKeys["kimi"] != null) keyKimi = newKeys["kimi"]!!
+        if (newKeys["zhipu"] != null) keyZhipu = newKeys["zhipu"]!!
+        if (newKeys["minimax"] != null) keyMinimax = newKeys["minimax"]!!
         if (newModels["openai"] != null) modelOpenAi = newModels["openai"]!!
         if (newModels["xai"] != null) modelXai = newModels["xai"]!!
         if (newModels["gemini"] != null) modelGemini = newModels["gemini"]!!
         if (newModels["anthropic"] != null) modelAnthropic = newModels["anthropic"]!!
+        if (newModels["deepseek"] != null) modelDeepseek = newModels["deepseek"]!!
+        if (newModels["qwen"] != null) modelQwen = newModels["qwen"]!!
+        if (newModels["kimi"] != null) modelKimi = newModels["kimi"]!!
+        if (newModels["zhipu"] != null) modelZhipu = newModels["zhipu"]!!
+        if (newModels["minimax"] != null) modelMinimax = newModels["minimax"]!!
         pendingImport = null
         backupMessage = if (imported == 0 && skipped == 0) "لم يوجد أي مفتاح في النسخة."
             else "✅ تم استرجاع $imported مفتاح جديد" + (if (skipped > 0) " — وتُرك $skipped مفتاح موجود (لم يُستبدل)." else ".") + " اضغط «💾 حفظ المفاتيح» لتثبيت الاسترجاع."
@@ -678,7 +782,10 @@ fun AiHubApp() {
     fun resetTokenCounters() {
         prefs(context).edit()
             .putLong("tokens_openai", 0L).putLong("tokens_xai", 0L)
-            .putLong("tokens_gemini", 0L).putLong("tokens_anthropic", 0L).apply()
+            .putLong("tokens_gemini", 0L).putLong("tokens_anthropic", 0L)
+            .putLong("tokens_deepseek", 0L).putLong("tokens_qwen", 0L)
+            .putLong("tokens_kimi", 0L).putLong("tokens_zhipu", 0L)
+            .putLong("tokens_minimax", 0L).apply()
         tokenResetTick++
         Toast.makeText(context, "تم تصفير عداد الاستهلاك", Toast.LENGTH_SHORT).show()
     }
@@ -689,6 +796,19 @@ fun AiHubApp() {
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importBackupFrom(uri)
+    }
+
+    // v1.9 — حفظ التقرير المدمج كملف Markdown (على طريقة Kimi: النتيجة ملف لا نص فقط)
+    val reportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        if (uri != null) scope.launch(Dispatchers.IO) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(mergedReport.toByteArray(Charsets.UTF_8)) }
+                    ?: throw Exception("تعذّر فتح الملف للكتابة")
+                withContext(Dispatchers.Main) { Toast.makeText(context, "تم حفظ التقرير كملف", Toast.LENGTH_SHORT).show() }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { Toast.makeText(context, "فشل حفظ التقرير", Toast.LENGTH_LONG).show() }
+            }
+        }
     }
 
     fun exportBackupClicked() {
@@ -792,7 +912,7 @@ fun AiHubApp() {
             item {
                 Text("AI Hub", fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "مركز الذكاء الموحد — ستة مساعدات في تطبيق واحد",
+                    "مركز الذكاء الموحد — ثمانية مساعدات في تطبيق واحد",
                     fontSize = 15.sp,
                     color = Color(0xFF555555)
                 )
@@ -805,7 +925,7 @@ fun AiHubApp() {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text("🎯 قسّم مهمة على النماذج", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "اكتب مهمتك الرئيسية، وسيقسّمها التطبيق إلى 6 مهام فرعية — كل نموذج يأخذ مهمة منفصلة حسب قوته — ثم ترسلها من هنا وتجمع النتائج في تقرير واحد.",
+                            "اكتب مهمتك الرئيسية، وسيقسّمها التطبيق إلى 8 مهام فرعية — كل نموذج يأخذ مهمة منفصلة حسب قوته — ثم ترسلها من هنا وتجمع النتائج في تقرير واحد.",
                             fontSize = 13.sp,
                             color = Color(0xFF444444)
                         )
@@ -824,6 +944,34 @@ fun AiHubApp() {
                                     onClick = { taskType = type },
                                     colors = if (taskType == type) ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF7C4DFF), contentColor = Color.White) else ButtonDefaults.outlinedButtonColors()
                                 ) { Text(type, fontSize = 13.sp) }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("💡 جرّب مهمة جاهزة (اضغط فتُملأ):", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                Triple("قارن هاتفين", "قارن بين هاتفين ذكيين من الفئة المتوسطة من حيث الكاميرا والبطارية والسعر", "بحث"),
+                                Triple("خطة عمل", "ضع خطة عمل كاملة لمشروع صغير برأس مال محدود", "تحليل"),
+                                Triple("راجع كود", "راجع كود تطبيق أندرويد واكتشف الأخطاء واقترح تحسينات", "برمجة")
+                            ).forEach { (label, task, ty) ->
+                                OutlinedButton(
+                                    onClick = { mainTask = task; taskType = ty },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(label, fontSize = 12.sp) }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                Triple("خطط رحلة", "خطط لرحلة سياحية لمدة 3 أيام لعائلة بميزانية متوسطة", "تحليل"),
+                                Triple("اكتب مقالاً", "اكتب مقالاً مبسطاً عن الذكاء الاصطناعي للمبتدئين", "كتابة"),
+                                Triple("حلّل مبيعات", "حلّل بيانات مبيعات متجر إلكتروني واقترح كيف نزيدها", "تحليل")
+                            ).forEach { (label, task, ty) ->
+                                OutlinedButton(
+                                    onClick = { mainTask = task; taskType = ty },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(label, fontSize = 12.sp) }
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
@@ -851,6 +999,17 @@ fun AiHubApp() {
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(2 to "Gemini", 3 to "Claude").forEach { (idx, name) ->
+                                val p = providerFor(idx)
+                                val hasKey = p != null && getKey(context, "key_$p").isNotBlank()
+                                OutlinedButton(
+                                    onClick = { conductorIndex = idx },
+                                    colors = if (conductorIndex == idx) ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF6A1B9A), contentColor = Color.White) else ButtonDefaults.outlinedButtonColors()
+                                ) { Text(name + if (hasKey) "" else " 🔒", fontSize = 13.sp) }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(6 to "DeepSeek", 7 to "Qwen").forEach { (idx, name) ->
                                 val p = providerFor(idx)
                                 val hasKey = p != null && getKey(context, "key_$p").isNotBlank()
                                 OutlinedButton(
@@ -905,7 +1064,7 @@ fun AiHubApp() {
                             OutlinedButton(
                                 onClick = { screen = "split" },
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("↩ العودة إلى التقسيم الحالي (${subTasks.count { it.result.isNotBlank() }}/6 اكتمل)") }
+                            ) { Text("↩ العودة إلى التقسيم الحالي (${subTasks.count { it.result.isNotBlank() }}/8 اكتمل)") }
                         }
                     }
                 }
@@ -1071,8 +1230,9 @@ fun AiHubApp() {
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         val provider = providerFor(task.modelIndex)
-                        val hasKey = provider != null && getKey(context, "key_$provider").isNotBlank()
-                        if (provider == null) {
+                        val sendProvider = if (economyMode) cheapProvider(context) ?: provider else provider
+                        val hasKey = sendProvider != null && getKey(context, "key_$sendProvider").isNotBlank()
+                        if (sendProvider == null) {
                             Text("⚡ ${model.name} بلا API محادثة رسمي — الإرسال يدوي فقط.", fontSize = 12.sp, color = Color(0xFF777777))
                         } else if (!hasKey) {
                             OutlinedButton(
@@ -1087,22 +1247,23 @@ fun AiHubApp() {
                                     sending.add(index)
                                     subTasks[index] = task.copy(status = "يُرسل تلقائياً عبر API…")
                                     scope.launch {
-                                        val key = getKey(context, "key_$provider")
-                                        val modelName = getModel(context, provider, defaultModel(provider))
-                                        val answer = callApi(context, provider, key, modelName, task.prompt)
+                                        val key = getKey(context, "key_$sendProvider")
+                                        val modelName = getModel(context, sendProvider, defaultModel(sendProvider))
+                                        val answer = callApi(context, sendProvider, key, modelName, task.prompt)
                                         sending.remove(index)
                                         val current = subTasks[index]
                                         if (answer.startsWith("خطأ")) {
                                             subTasks[index] = current.copy(status = "فشل الإرسال — ${answer.take(110)}")
                                             Toast.makeText(context, answer.take(200), Toast.LENGTH_LONG).show()
                                         } else {
-                                            subTasks[index] = current.copy(result = answer, status = "اكتمل ✓ (تلقائي عبر API)")
+                                            val doneStatus = if (economyMode && sendProvider != provider) "اكتمل ✓ (اقتصادي عبر ${providerArabicName(sendProvider)})" else "اكتمل ✓ (تلقائي عبر API)"
+                                            subTasks[index] = current.copy(result = answer, status = doneStatus)
                                         }
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
-                            ) { Text("⚡ إرسال تلقائي إلى ${model.name} (API رسمي)", fontSize = 13.sp) }
+                            ) { Text(if (economyMode && sendProvider != provider) "⚡ إرسال اقتصادي عبر ${providerArabicName(sendProvider)}" else "⚡ إرسال تلقائي إلى ${model.name} (API رسمي)", fontSize = 13.sp) }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Row {
@@ -1124,10 +1285,16 @@ fun AiHubApp() {
                 }
             }
             item {
-                val keyedCount = subTasks.count { task ->
+                val ecoProvider = if (economyMode) cheapProvider(context) else null
+                val keyedCount = if (ecoProvider != null) subTasks.count { it.result.isBlank() } else subTasks.count { task ->
                     val p = providerFor(task.modelIndex)
                     p != null && task.result.isBlank() && getKey(context, "key_$p").isNotBlank()
                 }
+                OutlinedButton(
+                    onClick = { economyMode = !economyMode },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (economyMode) "💰 الوضع الاقتصادي: مفعّل — الإرسال لأرخص نموذج صيني لديه مفتاح" else "💰 الوضع الاقتصادي: متوقف — الإرسال لكل نموذج حسب دوره", fontSize = 13.sp) }
+                Spacer(modifier = Modifier.height(8.dp))
                 if (sendingAll) {
                     Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
                         Text("⏳ جارٍ الإرسال التلقائي إلى كل النماذج…", fontSize = 14.sp)
@@ -1138,7 +1305,7 @@ fun AiHubApp() {
                             sendingAll = true
                             scope.launch {
                                 val jobs = subTasks.mapIndexedNotNull { index, task ->
-                                    val provider = providerFor(task.modelIndex)
+                                    val provider = if (economyMode) cheapProvider(context) ?: providerFor(task.modelIndex) else providerFor(task.modelIndex)
                                     if (provider == null || task.result.isNotBlank()) null
                                     else {
                                         val key = getKey(context, "key_$provider")
@@ -1160,7 +1327,8 @@ fun AiHubApp() {
                                     if (answer.startsWith("خطأ")) {
                                         subTasks[index] = current.copy(status = "فشل الإرسال — ${answer.take(110)}")
                                     } else {
-                                        subTasks[index] = current.copy(result = answer, status = "اكتمل ✓ (تلقائي عبر API)")
+                                        val doneStatus = if (economyMode && ecoProvider != null) "اكتمل ✓ (اقتصادي عبر ${providerArabicName(ecoProvider)})" else "اكتمل ✓ (تلقائي عبر API)"
+                                        subTasks[index] = current.copy(result = answer, status = doneStatus)
                                     }
                                 }
                                 sendingAll = false
@@ -1267,6 +1435,14 @@ fun AiHubApp() {
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("📤 مشاركة التقرير") }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                                    reportLauncher.launch("ai-hub-report-$dateStr.md")
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("💾 حفظ التقرير كملف (Markdown)") }
                         }
                     }
                 }
@@ -1310,6 +1486,19 @@ fun AiHubApp() {
             item { KeyField("xai", "xAI — Grok", "console.x.ai", keyXai, { keyXai = it }, modelXai, { modelXai = it }, tokenResetTick) }
             item { KeyField("gemini", "Google — Gemini", "aistudio.google.com/apikey", keyGemini, { keyGemini = it }, modelGemini, { modelGemini = it }, tokenResetTick) }
             item { KeyField("anthropic", "Anthropic — Claude", "console.anthropic.com", keyAnthropic, { keyAnthropic = it }, modelAnthropic, { modelAnthropic = it }, tokenResetTick) }
+            item {
+                Text("🇨🇳 النماذج الصينية — تفكير عميق بأسعار رخيصة جداً:", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "DeepSeek وQwen نموذجان كاملان في التطبيق (بطاقة ومتصفح وقائد). Kimi وZhipu وMiniMax مفاتيح API فقط — تُستخدم عبر «الوضع الاقتصادي» في شاشة التقسيم (أرخص نموذج لكل مهمة). Zhipu لديه نماذج مجانية تماماً (glm-4.7-flash). ملاحظة Qwen: مفتاح منطقة سنغافورة قد يحتاج رابط منطقته من الكونسول.",
+                    fontSize = 12.sp,
+                    color = Color(0xFF555555)
+                )
+            }
+            item { KeyField("deepseek", "DeepSeek — ديب سيك", "platform.deepseek.com", keyDeepseek, { keyDeepseek = it }, modelDeepseek, { modelDeepseek = it }, tokenResetTick) }
+            item { KeyField("qwen", "Qwen — تشيان ون (Alibaba)", "modelstudio.console.aliyun.com", keyQwen, { keyQwen = it }, modelQwen, { modelQwen = it }, tokenResetTick) }
+            item { KeyField("kimi", "Kimi — كيمي (Moonshot)", "platform.kimi.ai", keyKimi, { keyKimi = it }, modelKimi, { modelKimi = it }, tokenResetTick) }
+            item { KeyField("zhipu", "Zhipu GLM — تشي بو", "z.ai/manage-apikey/apikey-list", keyZhipu, { keyZhipu = it }, modelZhipu, { modelZhipu = it }, tokenResetTick) }
+            item { KeyField("minimax", "MiniMax — ميني ماكس", "platform.minimax.io", keyMinimax, { keyMinimax = it }, modelMinimax, { modelMinimax = it }, tokenResetTick) }
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -1374,12 +1563,22 @@ fun AiHubApp() {
                             .putString("key_xai", keyXai.trim()).putString("model_xai", modelXai.trim())
                             .putString("key_gemini", keyGemini.trim()).putString("model_gemini", modelGemini.trim())
                             .putString("key_anthropic", keyAnthropic.trim()).putString("model_anthropic", modelAnthropic.trim())
+                            .putString("key_deepseek", keyDeepseek.trim()).putString("model_deepseek", modelDeepseek.trim())
+                            .putString("key_qwen", keyQwen.trim()).putString("model_qwen", modelQwen.trim())
+                            .putString("key_kimi", keyKimi.trim()).putString("model_kimi", modelKimi.trim())
+                            .putString("key_zhipu", keyZhipu.trim()).putString("model_zhipu", modelZhipu.trim())
+                            .putString("key_minimax", keyMinimax.trim()).putString("model_minimax", modelMinimax.trim())
                             .apply()
                         val badKey = listOf(
                             keyWarning("openai", keyOpenAi),
                             keyWarning("xai", keyXai),
                             keyWarning("gemini", keyGemini),
-                            keyWarning("anthropic", keyAnthropic)
+                            keyWarning("anthropic", keyAnthropic),
+                            keyWarning("deepseek", keyDeepseek),
+                            keyWarning("qwen", keyQwen),
+                            keyWarning("kimi", keyKimi),
+                            keyWarning("zhipu", keyZhipu),
+                            keyWarning("minimax", keyMinimax)
                         ).firstOrNull { it != null }
                         if (badKey != null) {
                             Toast.makeText(context, "تم الحفظ — لكن انتبه: $badKey", Toast.LENGTH_LONG).show()
@@ -1394,6 +1593,7 @@ fun AiHubApp() {
                 OutlinedButton(
                     onClick = {
                         keyOpenAi = ""; keyXai = ""; keyGemini = ""; keyAnthropic = ""
+                        keyDeepseek = ""; keyQwen = ""; keyKimi = ""; keyZhipu = ""; keyMinimax = ""
                         prefs(context).edit().clear().apply()
                         Toast.makeText(context, "تم مسح كل المفاتيح", Toast.LENGTH_SHORT).show()
                     },
@@ -1420,7 +1620,7 @@ fun AiHubApp() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "📌 مثبّتة: ${pinnedTabs.size}/6 — الصفحة تبقى محمّلة كما تركتها، بلا إعادة تحميل ولا إعادة تسجيل دخول.",
+                    "📌 مثبّتة: ${pinnedTabs.size}/8 — الصفحة تبقى محمّلة كما تركتها، بلا إعادة تحميل ولا إعادة تسجيل دخول.",
                     fontSize = 12.sp,
                     modifier = Modifier.weight(1f)
                 )
