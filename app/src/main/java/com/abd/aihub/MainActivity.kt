@@ -330,7 +330,6 @@ suspend fun callApi(provider: String, apiKey: String, model: String, prompt: Str
     }
 }
 
-@Composable
 // v1.7 — التحقق من صيغة المفتاح قبل الحفظ: كل شركة لها بداية مفتاح
 // ثابتة، والخطأ الشائع هو لصق مفتاح شركة في حقل شركة أخرى
 // (مثال: مفتاح Gemini الجديد من AI Studio يبدأ بـ AQ.،
@@ -373,6 +372,7 @@ fun keyWarning(provider: String, key: String): String? {
     return "⚠️ هذا المفتاح لا يبدو مفتاح ${providerArabicName(provider)} — المفتاح الصحيح يبدأ بـ ${expectedKeyPrefix(provider)}."
 }
 
+@Composable
 fun KeyField(provider: String, title: String, where: String, key: String, onKey: (String) -> Unit, model: String, onModel: (String) -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
