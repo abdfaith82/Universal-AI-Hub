@@ -11,6 +11,8 @@ import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -74,6 +76,8 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -610,6 +614,10 @@ fun AiHubApp() {
     val webViewPool = remember { mutableMapOf<Int, WebView>() }
     val pinnedTabs = remember { mutableStateListOf<Int>() }
     val loadedTabs = remember { mutableStateMapOf<Int, Boolean>() }
+    // v1.9.1 — حالة تحميل الصفحة الحالية: مؤشر تحميل + رسالة خطأ
+    // مرئية بدل الشاشة البيضاء الصامتة عند فشل التحميل.
+    var pageError by remember { mutableStateOf<String?>(null) }
+    var pageLoading by remember { mutableStateOf(false) }
 
     fun getPinnedWebView(ctx: Context, index: Int): WebView =
         webViewPool.getOrPut(index) {
@@ -617,7 +625,12 @@ fun AiHubApp() {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.databaseEnabled = true
-                settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
+                // v1.9.1 — LOAD_DEFAULT بدل LOAD_CACHE_ELSE_NETWORK:
+                // الوضع القديم كان يقدّم نسخة مخزّنة قديمة من صفحة
+                // تسجيل الدخول بعد إتمام الدخول، فتبقى الصفحة بيضاء.
+                // الوضع العادي يحترم رؤوس التخزين: الملفات الثابتة
+                // تُقرأ من الجهاز، وصفحة الدخول تُجلب طازجة دائماً.
+                settings.cacheMode = WebSettings.LOAD_DEFAULT
                 // ملاحظة: setAppCacheEnabled/setAppCachePath أُزيلتا من
                 // WebSettings في compileSdk الحديث، فلا تُستعملان —
                 // وضع التخزين أعلاه + DOM storage هما البديل الحديث.
@@ -626,8 +639,25 @@ fun AiHubApp() {
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
                 webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                        pageLoading = true
+                        pageError = null
+                    }
                     override fun onPageFinished(view: WebView, url: String?) {
+                        pageLoading = false
                         loadedTabs[index] = true
+                    }
+                    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                        if (request.isForMainFrame) {
+                            pageLoading = false
+                            pageError = "تعذّر تحميل الصفحة: ${error.description}"
+                        }
+                    }
+                    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: android.webkit.WebResourceResponse) {
+                        if (request.isForMainFrame && errorResponse.statusCode >= 400) {
+                            pageLoading = false
+                            pageError = "خطأ من الموقع (HTTP ${errorResponse.statusCode})"
+                        }
                     }
                 }
                 webChromeClient = WebChromeClient()
@@ -1604,7 +1634,7 @@ fun AiHubApp() {
         }
     } else {
         val service = services[selected]
-        LaunchedEffect(selected) { ensureTab(selected) }
+        LaunchedEffect(selected) { ensureTab(selected); pageError = null; pageLoading = false }
         Column(modifier = Modifier.fillMaxSize()) {
             ScrollableTabRow(selectedTabIndex = selected, edgePadding = 8.dp) {
                 services.forEachIndexed { index, item ->
@@ -1639,9 +1669,38 @@ fun AiHubApp() {
                 pinnedTabs.forEach { idx ->
                     AndroidView(
                         factory = { ctx -> getPinnedWebView(ctx, idx) },
-                        update = { wv -> if (idx == selected) webViewRef = wv },
-                        modifier = if (idx == selected) Modifier.fillMaxSize() else Modifier.size(0.dp)
+                        update = { wv ->
+                            if (idx == selected) {
+                                webViewRef = wv
+                                wv.onResume()
+                                wv.resumeTimers()
+                            }
+                        },
+                        // v1.9.1 — الصفحات غير المختارة تبقى بالحجم الكامل
+                        // لكن شفافة: WebView بحجم صفر يتجمد رسمه وقد
+                        // يبقى أبيض عند العودة إليه بعد التبديل.
+                        modifier = if (idx == selected) Modifier.fillMaxSize().zIndex(1f) else Modifier.fillMaxSize().alpha(0f)
                     )
+                }
+                if (pageLoading) {
+                    Text(
+                        "⏳ جارٍ تحميل الصفحة…",
+                        fontSize = 13.sp,
+                        modifier = Modifier.align(Alignment.TopCenter).background(Color(0xFFFFFFFF)).padding(6.dp)
+                    )
+                }
+                if (pageError != null) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().background(Color(0xFFF5F5F5)).padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(pageError ?: "", fontSize = 15.sp)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(onClick = { pageError = null; webViewRef?.reload() }) { Text("↻ إعادة تحميل الصفحة") }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("إن بقيت بيضاء بعد التحديث، جرّب زر «تحديث» بالأسفل أو أعد فتح التبويب.", fontSize = 12.sp, color = Color(0xFF777777))
+                    }
                 }
                 if (selected !in pinnedTabs) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
