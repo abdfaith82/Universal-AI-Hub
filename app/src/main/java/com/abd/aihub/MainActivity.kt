@@ -60,6 +60,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -68,6 +69,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
+import java.util.concurrent.TimeUnit
 import java.util.Date
 import java.util.Locale
 import javax.crypto.Cipher
@@ -214,6 +216,16 @@ fun splitTask(mainTask: String, type: String): List<SubTask> {
             Triple("مراجعة الكود واكتشاف الأخطاء", 6, "Review code critically: find bugs, edge cases, security issues and performance problems, with fixes. Cover only this part."),
             Triple("الحلول البديلة والمقارنة التقنية", 7, "Compare alternative technical solutions in depth: trade-offs, cost and when to choose each. Cover only this part.")
         )
+        "بحث عميق" -> listOf(
+            Triple("صياغة أسئلة البحث", 2, "Turn the main task into 3-5 precise research questions, each answerable from sources. List only the questions."),
+            Triple("أحدث المصادر والأخبار", 1, "Report the very latest news and updates about this topic, with dates. Cover only this part."),
+            Triple("الأرقام والإحصائيات", 2, "Find the key numbers and statistics, with their source and date for each. Cover only this part."),
+            Triple("الآراء المختلفة والمتعارضة", 3, "Present the different and opposing viewpoints fairly, with the argument behind each. Cover only this part."),
+            Triple("السياق والتاريخ", 0, "Explain the background and history that led to the current situation. Cover only this part."),
+            Triple("التحقق من المصادر", 6, "Verify the claims rigorously: check consistency, spot weak or outdated sources, and state confidence. Cover only this part."),
+            Triple("الملفات والمصادر الطويلة", 7, "Extract the key passages from long sources and organise them with references. Cover only this part."),
+            Triple("الخلاصة الموثقة بالمصادر", 4, "Write a short conclusion where every fact carries its source. Cover only this part.")
+        )
         else -> listOf( // تحليل عام
             Triple("جمع المعلومات الأساسية", 2, "Gather the essential facts and figures about this topic, organised with headings. Cover only this part."),
             Triple("التحليل المنطقي", 3, "Analyse logically: causes, effects, strengths, weaknesses and risks. Cover only this part."),
@@ -235,15 +247,285 @@ fun splitTask(mainTask: String, type: String): List<SubTask> {
     }
 }
 
+// ===== v1.10 — مكتبة المهارات (منهج ECC: المهارة وصفة منظمة) =====
+// كل مهارة: متى تُستخدم + خطوات + قائمة تحقق + 8 أدوار جاهزة
+// توزَّع على النماذج. محتوى أصلي مكتوب لهذا التطبيق.
+data class HubSkill(
+    val id: String,
+    val name: String,
+    val icon: String,
+    val desc: String,
+    val whenToUse: String,
+    val steps: List<String>,
+    val checklist: List<String>,
+    val roles: List<Triple<String, Int, String>>
+)
+
+fun hubSkills(): List<HubSkill> = listOf(
+    HubSkill(
+        "deep-research", "بحث عميق", "🔍",
+        "بحث موثق بالمصادر: أسئلة دقيقة، مصادر حديثة، أرقام بمصادرها، وآراء متعارضة.",
+        "عندما تريد بحثاً موثوقاً لا إجابة سريعة — قرار، تقرير، أو فهم موضوع بعمق.",
+        listOf(
+            "حوّل المهمة إلى 3-5 أسئلة بحث دقيقة",
+            "ابحث في مصادر متعددة وحديثة لكل سؤال",
+            "سجّل كل رقم مع مصدره وتاريخه",
+            "اعرض الآراء المتعارضة ولا تخفِ الخلاف",
+            "تحقق من المصادر قبل اعتمادها",
+            "ادمج في تقرير موثق بالمصادر"
+        ),
+        listOf("كل رقم له مصدر وتاريخ", "الآراء المتعارضة مذكورة", "لا حقائق مخترعة", "المصادر حديثة وموثوقة"),
+        listOf(
+            Triple("صياغة أسئلة البحث", 2, "Turn the main task into 3-5 precise research questions, each answerable from sources. List only the questions."),
+            Triple("أحدث المصادر والأخبار", 1, "Report the very latest news and updates about this topic, with dates. Cover only this part."),
+            Triple("الأرقام والإحصائيات", 2, "Find the key numbers and statistics, with their source and date for each. Cover only this part."),
+            Triple("الآراء المختلفة والمتعارضة", 3, "Present the different and opposing viewpoints fairly, with the argument behind each. Cover only this part."),
+            Triple("السياق والتاريخ", 0, "Explain the background and history that led to the current situation. Cover only this part."),
+            Triple("التحقق من المصادر", 6, "Verify the claims rigorously: check consistency, spot weak or outdated sources, and state confidence. Cover only this part."),
+            Triple("الملفات والمصادر الطويلة", 7, "Extract the key passages from long sources and organise them with references. Cover only this part."),
+            Triple("الخلاصة الموثقة بالمصادر", 4, "Write a short conclusion where every fact carries its source. Cover only this part.")
+        )
+    ),
+    HubSkill(
+        "code-review", "مراجعة كود", "🧑‍💻",
+        "مراجعة مهنية للكود: منطق، أمان، أداء، ثم خطة إصلاح مرتبة حسب الخطورة.",
+        "عندما تريد مراجعة كود قبل نشره، أو فهم لماذا يفشل كود موجود.",
+        listOf(
+            "افهم ما يجب أن يفعله الكود أولاً",
+            "راجع المنطق ثم الأمان ثم الأداء",
+            "اقترح إصلاحاً ملموساً لكل ملاحظة",
+            "رتّب الإصلاحات حسب الخطورة"
+        ),
+        listOf("كل ملاحظة لها إصلاح مقترح", "الأخطاء الحرجة أولاً", "لا اقتراحات مبهمة بلا مثال"),
+        listOf(
+            Triple("فهم المتطلبات", 3, "Analyse the requirements and design: what the code should do, components and data flow. No code yet."),
+            Triple("مراجعة المنطق والأخطاء", 6, "Review the logic critically: find bugs, edge cases and wrong assumptions, with fixes."),
+            Triple("مراجعة الأمان", 6, "Audit security: injection, leaked secrets, unsafe permissions and data exposure, with fixes."),
+            Triple("الأداء والكفاءة", 0, "Find performance problems: slow loops, wasted work, memory leaks, with concrete improvements."),
+            Triple("المكتبات والممارسات الحديثة", 2, "List the best libraries and latest best practices for this code, with pros and cons."),
+            Triple("أحدث الأخطاء الشائعة", 1, "List the common pitfalls developers hit with this kind of code and how to avoid them."),
+            Triple("شرح مبسط للكود", 4, "Explain the code simply, step by step, as if teaching a beginner."),
+            Triple("خطة إصلاح مرتبة", 7, "Turn all findings into a prioritised fix plan: critical first, then improvements, with tests to verify.")
+        )
+    ),
+    HubSkill(
+        "comparison", "مقارنة منتجات", "⚖️",
+        "مقارنة عادلة بين خيارات: مواصفات، أسعار، آراء مستخدمين، ثم توصية واحدة واضحة.",
+        "عندما تتردد بين منتجين أو خدمتين أو أكثر وتريد قرار شراء.",
+        listOf(
+            "اجمع المواصفات الأساسية لكل خيار",
+            "قارن السعر مقابل القيمة فعلاً",
+            "اقرأ مراجعات وآراء مستخدمين حديثة",
+            "تحقق من ادعاءات التسويق",
+            "أنهِ بتوصية واحدة واضحة"
+        ),
+        listOf("كل خيار له مزايا وعيوب", "الأسعار بتاريخها", "توصية واحدة لا تردد"),
+        listOf(
+            Triple("جمع المواصفات الأساسية", 2, "Gather the key specifications of each option, organised in a table."),
+            Triple("مقارنة الأسعار والقيمة", 0, "Compare prices and value for money: what you get per price, hidden costs, and total cost."),
+            Triple("أحدث المراجعات وآراء المستخدمين", 1, "Summarise the latest reviews and real user opinions, with dates."),
+            Triple("المزايا والعيوب", 3, "Analyse pros and cons of each option honestly, including hidden weaknesses."),
+            Triple("أي خيار لأي شخص", 4, "Recommend which option fits which kind of user, in one short paragraph each."),
+            Triple("التحقق من الادعاءات", 6, "Verify marketing claims against reviews and specs; flag exaggerations."),
+            Triple("البدائل الأرخص", 7, "Find cheaper alternatives that cover the same needs, with trade-offs."),
+            Triple("التوصية النهائية", 3, "Give one clear final recommendation with the reason, and when to choose otherwise.")
+        )
+    ),
+    HubSkill(
+        "business-plan", "خطة عمل", "📈",
+        "خطة عمل كاملة لمشروع: سوق، نموذج إيراد، تكاليف، مخاطر، وخطة تنفيذ.",
+        "عندما تفكر بمشروع صغير أو خدمة جديدة وتريد خطة قبل أن تبدأ.",
+        listOf(
+            "حلّل السوق والفرصة أولاً",
+            "حدّد نموذج الإيراد بوضوح",
+            "احسب التكاليف والميزانية",
+            "سمِّ المخاطر وكيف تتجنبها",
+            "أنهِ بخطة تنفيذ خطوة بخطوة"
+        ),
+        listOf("الأرقام واقعية لا متفائلة", "المخاطر مذكورة بصراحة", "الخطة قابلة للتنفيذ فوراً"),
+        listOf(
+            Triple("تحليل السوق والفرصة", 2, "Analyse the market and the opportunity: size, demand, trends and gaps. Cover only this part."),
+            Triple("نموذج العمل والإيراد", 0, "Define the business model: what you sell, to whom, at what price, and how money flows."),
+            Triple("خطة التسويق", 1, "Plan marketing: channels, first customers, and the latest tactics that work now."),
+            Triple("التكاليف والميزانية", 3, "Estimate costs carefully: startup costs, monthly costs, and break-even point."),
+            Triple("المخاطر والتحديات", 6, "List the real risks and challenges, verify each one, and state how to handle it."),
+            Triple("خطة التنفيذ خطوة بخطوة", 0, "Turn everything into a concrete step-by-step execution plan with order and priorities."),
+            Triple("البدائل والسيناريوهات", 7, "Lay out alternatives and scenarios: best case, worst case and most likely."),
+            Triple("الملخص التنفيذي", 4, "Write a short executive summary a busy person can read in one minute.")
+        )
+    ),
+    HubSkill(
+        "article", "كتابة مقال", "✍️",
+        "مقال مكتمل: مسودة منظمة، أسلوب محسّن، حقائق مدققة، وأمثلة حديثة.",
+        "عندما تريد مقالاً أو منشوراً أو نصاً طويلاً جاهزاً للنشر.",
+        listOf(
+            "اكتب المسودة بهيكل واضح أولاً",
+            "حسّن الأسلوب والصياغة",
+            "دقّق الحقائق والأرقام",
+            "أضف أمثلة وقصصاً حديثة",
+            "اختم بمراجعة نهائية"
+        ),
+        listOf("الهيكل واضح من العناوين", "لا أخطاء لغوية", "الأمثلة حديثة وحقيقية"),
+        listOf(
+            Triple("الهيكل والمسودة الرئيسية", 3, "Write the main draft with a clear structure: introduction, body sections and conclusion. Cover only this part."),
+            Triple("تحسين الأسلوب والصياغة", 0, "Rewrite and polish the style: make it vivid, fluent and engaging, keeping the same meaning. Cover only this part."),
+            Triple("تدقيق الحقائق والأرقام", 2, "Check the facts and figures carefully, correct any error, and flag anything uncertain. Cover only this part."),
+            Triple("أمثلة وقصص حديثة", 1, "Add fresh, recent real examples and short stories that support the text. Cover only this part."),
+            Triple("نسخة مختصرة للنشر", 4, "Produce a short punchy version suitable for posting, keeping the key points. Cover only this part."),
+            Triple("المراجعة النهائية والتدقيق", 3, "Do a final review: fix language, grammar and flow, and list what you changed. Cover only this part."),
+            Triple("الصياغة الإبداعية البديلة", 6, "Write a bold creative alternative version with a different voice and structure. Cover only this part."),
+            Triple("النسخة الطويلة المفصلة", 7, "Write the full long detailed version, expanding every point with examples. Cover only this part.")
+        )
+    ),
+    HubSkill(
+        "data-analysis", "تحليل بيانات", "📊",
+        "تحليل أرقام: اتجاهات، مقارنات، أسباب جذرية، ثم توصيات عملية.",
+        "عندما تملك أرقاماً (مبيعات، زيارات، نتائج) وتريد فهم ما تعنيه.",
+        listOf(
+            "اجمع الأرقام الأساسية ونظّمها",
+            "ابحث عن الاتجاهات والأنماط",
+            "قارن مع المنافسين والفترات السابقة",
+            "ابحث عن الأسباب الجذرية",
+            "أنهِ بتوصيات عملية مرتبة"
+        ),
+        listOf("كل استنتاج له رقم يدعمه", "السبب الجذري لا العرض فقط", "التوصيات قابلة للتنفيذ"),
+        listOf(
+            Triple("جمع الأرقام الأساسية", 2, "Gather the essential figures about this topic, organised with headings. Cover only this part."),
+            Triple("الاتجاهات والأنماط", 3, "Analyse trends and patterns: what is rising, falling, and why. Cover only this part."),
+            Triple("المقارنة مع المنافسين", 1, "Compare with competitors and current trends around this topic. Cover only this part."),
+            Triple("الأسباب الجذرية", 6, "Find the root causes behind the numbers: verify every conclusion and state confidence. Cover only this part."),
+            Triple("التوصيات العملية", 0, "Propose practical recommendations, ranked by impact and ease. Cover only this part."),
+            Triple("الملخص التنفيذي", 4, "Write a short executive summary a busy person can read in one minute. Cover only this part."),
+            Triple("السيناريوهات المستقبلية", 7, "Lay out future scenarios: best case, worst case and most likely, with early warning signs. Cover only this part."),
+            Triple("خطة عمل من النتائج", 0, "Turn everything into a concrete action plan with steps, order and priorities. Cover only this part.")
+        )
+    ),
+    HubSkill(
+        "trip-plan", "تخطيط رحلة", "✈️",
+        "رحلة منظمة: وجهة ووقت، برنامج أيام، ميزانية، وقائمة تحضير نهائية.",
+        "عندما تخطط لسفر أو رحلة عائلية وتريد برنامجاً وميزانية واضحين.",
+        listOf(
+            "اختر الوجهة وأفضل وقت لها",
+            "ضع برنامجاً يوماً بيوم",
+            "احسب الميزانية كاملة",
+            "تحقق من التفاصيل (تأشيرة، طقس، مواصلات)",
+            "أنهِ بقائمة تحضير"
+        ),
+        listOf("الميزانية تشمل كل شيء", "البرنامج واقعي لا مزدحم", "تفاصيل السفر مذكورة"),
+        listOf(
+            Triple("الوجهة وأفضل وقت", 2, "Research the destination and the best time to visit it, with reasons. Cover only this part."),
+            Triple("برنامج الأيام", 0, "Build a day-by-day itinerary: what to see and do each day, in a realistic order."),
+            Triple("الميزانية والتكاليف", 3, "Estimate the full budget: flights, stay, food, transport and activities."),
+            Triple("أحدث النصائح والتحديثات", 1, "Report the latest travel tips and updates for this destination. Cover only this part."),
+            Triple("أماكن الإقامة والتنقل", 7, "Recommend where to stay and how to move around, with alternatives and prices."),
+            Triple("نصائح مبسطة للعائلة", 4, "Give simple family-friendly advice: kids, food, rest and safety. Cover only this part."),
+            Triple("التحقق من التفاصيل", 6, "Verify the practical details: visa, weather, opening hours and transport, and flag anything uncertain."),
+            Triple("قائمة التحضير النهائية", 0, "Produce a final preparation checklist: documents, packing and bookings, in order.")
+        )
+    ),
+    HubSkill(
+        "feasibility", "دراسة جدوى", "💼",
+        "جدوى فكرة قبل صرف المال: سوق، تكاليف، إيراد، مخاطر، وقرار واضح.",
+        "عندما تفكر باستثمار أو مشروع وتريد جواباً: هل يستحق أم لا؟",
+        listOf(
+            "قِس حجم السوق والطلب الحقيقي",
+            "احسب التكاليف كاملة",
+            "قدّر الإيرادات بواقعية",
+            "سمِّ المخاطر والمتطلبات القانونية",
+            "أنهِ بقرار واضح: نعم/لا/بشروط"
+        ),
+        listOf("الأرقام من مصادر لا من التخمين", "القرار واضح في النهاية", "المخاطر مذكورة بصراحة"),
+        listOf(
+            Triple("حجم السوق والطلب", 2, "Estimate the market size and real demand for this idea, with figures. Cover only this part."),
+            Triple("التكاليف التأسيسية", 3, "Estimate the startup and running costs carefully, with a breakdown."),
+            Triple("الإيرادات المتوقعة", 0, "Estimate expected revenue realistically: price, volume and time to first income."),
+            Triple("المنافسون", 1, "Summarise the competitors and what they do better or worse. Cover only this part."),
+            Triple("المخاطر", 6, "List the real risks, verify each one, and state how likely and how serious it is."),
+            Triple("المتطلبات القانونية", 7, "List the legal and practical requirements: licences, registration and rules."),
+            Triple("البدائل", 4, "Suggest simpler or cheaper alternatives that reach a similar goal."),
+            Triple("القرار النهائي", 3, "Give one clear verdict: go, no-go, or go with conditions — with the reasons.")
+        )
+    ),
+    HubSkill(
+        "troubleshoot", "حل مشكلة تقنية", "🔧",
+        "تشخيص وإصلاح: أعراض، أسباب، خطوات مرتبة، ووقاية من التكرار.",
+        "عندما يتعطل شيء (تطبيق، هاتف، موقع) وتريد إصلاحه خطوة بخطوة.",
+        listOf(
+            "صِف الأعراض بدقة أولاً",
+            "رتّب الأسباب المحتملة من الأرجح للأبعد",
+            "جرّب الإصلاحات بالترتيب الآمن",
+            "تحقق أن المشكلة اختفت فعلاً",
+            "سجّل كيف تمنع تكرارها"
+        ),
+        listOf("الإصلاحات مرتبة من الآمن للأعمق", "كل خطوة قابلة للتنفيذ", "الوقاية مذكورة"),
+        listOf(
+            Triple("تشخيص الأعراض", 6, "Analyse the symptoms precisely: what happens, when, and what changed before it. Cover only this part."),
+            Triple("الأسباب المحتملة", 3, "List the possible causes, ranked from most to least likely, with reasons."),
+            Triple("أحدث الحلول المعروفة", 1, "Report the latest known solutions for this problem from recent sources. Cover only this part."),
+            Triple("خطوات الإصلاح مرتبة", 0, "Give ordered fix steps, from the safest and simplest to the deepest, with what to check after each."),
+            Triple("شرح مبسط للمشكلة", 4, "Explain the problem simply, step by step, as if teaching a beginner."),
+            Triple("الوقاية مستقبلاً", 2, "Explain how to prevent this problem from happening again. Cover only this part."),
+            Triple("البدائل إن فشل الإصلاح", 7, "Give alternatives if the main fix fails: workarounds and other approaches."),
+            Triple("الخلاصة والإجراء الفوري", 3, "Give a short summary and the single first action to take right now.")
+        )
+    ),
+    HubSkill(
+        "learn-topic", "تعلم موضوع جديد", "🎓",
+        "خطة تعلم: خريطة الموضوع، شرح مبسط، تمارين، مصادر، وجدول أسبوعي.",
+        "عندما تريد تعلم موضوع من الصفر بخطة واضحة لا بعشوائية.",
+        listOf(
+            "ارسم خريطة الموضوع كاملة أولاً",
+            "ابدأ بالمفاهيم الأساسية قبل التفاصيل",
+            "تعلّم بمثال وتمرين لا بحفظ",
+            "تابع المصادر الموثوقة فقط",
+            "أنهِ بجدول أسبوعي"
+        ),
+        listOf("الخطة تبدأ من الصفر", "كل مفهوم له مثال", "المصادر مذكورة"),
+        listOf(
+            Triple("الخريطة الكاملة للموضوع", 2, "Map the whole topic: main areas, how they connect, and what to learn first. Cover only this part."),
+            Triple("شرح مبسط للمبتدئين", 4, "Explain it simply for a complete beginner, with a short everyday example. Cover only this part."),
+            Triple("المفاهيم الأساسية بعمق", 3, "Explain the core concepts in depth, with causes and connections. Cover only this part."),
+            Triple("أمثلة وتمارين", 0, "Give concrete examples and small exercises to practise each concept."),
+            Triple("أحدث التطورات", 1, "Report the latest developments in this topic. Cover only this part."),
+            Triple("الأخطاء الشائعة للمتعلمين", 6, "List the common mistakes learners make with this topic and how to avoid them."),
+            Triple("مصادر للمتابعة", 7, "List the best sources to continue learning: books, courses and references."),
+            Triple("خطة تعلم أسبوعية", 0, "Turn everything into a week-by-week learning plan with goals and exercises.")
+        )
+    )
+)
+
+fun splitTaskFromSkill(skill: HubSkill, mainTask: String): List<SubTask> {
+    return skill.roles.map { (role, model, instruction) ->
+        SubTask(
+            role = role,
+            modelIndex = model,
+            instruction = instruction,
+            prompt = "$instruction\n\nMain task: $mainTask\n\nYour part only: $role.\nAnswer in Arabic, with clear headings."
+        )
+    }
+}
+
+// v1.10 — جولة التحقق العدائية (منهج ECC: تحقق يحاول دحض التقرير
+// قبل اعتماده، ويعلّم كل ادعاء: مؤكد / متنازع عليه / غير مؤكد).
+fun verificationPrompt(mainTask: String, report: String): String = buildString {
+    append("You are an adversarial verifier, not a fan of the report. Main task: $mainTask\n\n")
+    append("Report to verify:\n$report\n\n")
+    append("Re-read the report and check every key claim against the subtask answers inside it. Reply in Arabic with: ")
+    append("1) a list of the key claims, each labelled ✅ مؤكدة (supported) or ⚠️ متنازع عليها (contradicted by another part) or ❓ غير مؤكدة (no evidence inside the report); ")
+    append("2) any invented fact you can spot; ")
+    append("3) one final verdict line: الحكم: موثوق or الحكم: يحتاج مراجعة. Be strict and brief.")
+}
+
 // ===== v1.5 — النموذج القائد =====
 // القائد نموذج (عبر API الرسمي) يخطط التقسيم بنفسه بدل القوالب
 // الثابتة: يستلم المهمة الرئيسية ويعيد 8 أسطر بصيغة صارمة
 // "عنوان عربي قصير | ModelName | تعليمات إنجليزية مفصلة".
 // التطبيق يحلل الأسطر إلى مهام فرعية، وإن تعذّر فهمها (أقل من
 // سطرين صالحين) يعود إلى التقسيم المحلي splitTask.
-fun conductorPlanPrompt(mainTask: String, type: String): String =
+fun conductorPlanPrompt(mainTask: String, type: String, skill: HubSkill? = null): String =
     "You are the lead coordinator of a team of AI models: ChatGPT, Grok, Gemini, Claude, DeepSeek and Qwen.\n" +
     "Main task: " + mainTask + "\nTask type: " + type + "\n" +
+    (if (skill != null) "Follow this skill recipe: " + skill.name + ". Steps: " + skill.steps.joinToString("; ") + ". Checklist to satisfy: " + skill.checklist.joinToString("; ") + ".\n" else "") +
     "Split this task into exactly 8 subtasks, one per line, and assign each to the model best suited for it (use each model's strengths; you may reuse a model).\n" +
     "Reply with ONLY the 8 lines, no introduction, no markdown, no bold markers, no code fences.\n" +
     "Each line must have exactly this format:\n" +
@@ -317,6 +599,42 @@ fun providerFor(modelIndex: Int): String? = when (modelIndex) {
 fun cheapProvider(context: Context): String? =
     listOf("qwen", "zhipu", "deepseek", "minimax").firstOrNull { getKey(context, "key_$it").isNotBlank() }
 
+// ===== v1.10 — سقف الميزانية اليومي + التوجيه الذكي (منهج ECC) =====
+// السقف بالرموز في اليوم (0 = بلا حد)، ويُحسب من استهلاك اليوم فقط.
+fun todayStr(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+fun dailyBudget(context: Context): Long = prefs(context).getLong("budget_tokens_daily", 0L)
+
+fun todayTokens(context: Context): Long {
+    val p = prefs(context)
+    val today = todayStr()
+    if (p.getString("budget_date", "") != today) {
+        p.edit().putString("budget_date", today).putLong("tokens_today", 0L).apply()
+        return 0L
+    }
+    return p.getLong("tokens_today", 0L)
+}
+
+fun addTodayTokens(context: Context, n: Long) {
+    if (n <= 0) return
+    val p = prefs(context)
+    val today = todayStr()
+    if (p.getString("budget_date", "") != today) {
+        p.edit().putString("budget_date", today).putLong("tokens_today", n).apply()
+    } else {
+        p.edit().putLong("tokens_today", p.getLong("tokens_today", 0L) + n).apply()
+    }
+}
+
+// التوجيه: اقتصادي أولاً، ثم ذكي (المهمة القصيرة < 400 حرف تذهب
+// لأرخص نموذج لديه مفتاح)، ثم النموذج الأصلي للدور.
+fun routeProvider(context: Context, task: SubTask, economyMode: Boolean, smartMode: Boolean): String? {
+    val assigned = providerFor(task.modelIndex)
+    if (economyMode) return cheapProvider(context) ?: assigned
+    if (smartMode && task.prompt.length < 400) return cheapProvider(context) ?: assigned
+    return assigned
+}
+
 fun defaultModel(provider: String): String = when (provider) {
     "openai" -> "gpt-4o-mini"
     "xai" -> "grok-4.3"
@@ -331,6 +649,9 @@ fun defaultModel(provider: String): String = when (provider) {
 }
 
 suspend fun callApi(context: Context, provider: String, apiKey: String, model: String, prompt: String): String = withContext(Dispatchers.IO) {
+    // v1.10 — سقف الميزانية اليومي: إن بُلغ، لا يُرسل شيء حتى الغد.
+    val capNow = dailyBudget(context)
+    if (capNow > 0 && todayTokens(context) >= capNow) return@withContext "خطأ: بلغت سقف الميزانية اليومي ($capNow رمز) — زد السقف من شاشة المفاتيح أو انتظر الغد."
     try {
         val urlStr: String
         val headers: Map<String, String>
@@ -415,6 +736,7 @@ suspend fun callApi(context: Context, provider: String, apiKey: String, model: S
             if (totalTokens > 0) {
                 val p = context.getSharedPreferences("aihub_keys", Context.MODE_PRIVATE)
                 p.edit().putLong("tokens_$provider", p.getLong("tokens_$provider", 0L) + totalTokens).apply()
+                addTodayTokens(context, totalTokens.toLong())
             }
         } catch (e: Exception) { /* الاستهلاك معلومة إضافية — لا يوقف الإرسال */ }
         when (provider) {
@@ -424,6 +746,95 @@ suspend fun callApi(context: Context, provider: String, apiKey: String, model: S
         }
     } catch (e: Exception) {
         "خطأ في الاتصال: ${e.message}"
+    }
+}
+
+// ===== v1.10 — إعادة محاولة ضيقة (منهج ECC) =====
+// إعادة واحدة فقط، وللأخطاء العابرة فقط (انقطاع أو 5xx أو 429).
+// أخطاء المفتاح والنموذج (400/401) لا تُعاد — فهي لن تنجح.
+suspend fun callApiWithRetry(context: Context, provider: String, apiKey: String, model: String, prompt: String): String {
+    val first = callApi(context, provider, apiKey, model, prompt)
+    val transient = first.startsWith("خطأ في الاتصال") || first.contains("(500)") || first.contains("(502)") || first.contains("(503)") || first.contains("(429)")
+    if (!transient) return first
+    delay(1000)
+    return callApi(context, provider, apiKey, model, prompt)
+}
+
+// ===== v1.10 — سجل التقارير (ذاكرة موحدة على طريقة ECC) =====
+// كل تقرير مدمج يُحفظ تلقائياً (آخر 20) مع مهمته وتاريخه.
+data class SavedReport(val id: Long, val date: String, val task: String, val type: String, val report: String)
+
+fun loadReportHistory(context: Context): List<SavedReport> {
+    val out = mutableListOf<SavedReport>()
+    try {
+        val arr = JSONArray(prefs(context).getString("reports_history", "[]").orEmpty())
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            out.add(SavedReport(o.optLong("id", 0L), o.optString("date", ""), o.optString("task", ""), o.optString("type", ""), o.optString("report", "")))
+        }
+    } catch (e: Exception) { }
+    return out.sortedByDescending { it.id }
+}
+
+fun saveReportToHistory(context: Context, task: String, type: String, report: String) {
+    if (report.isBlank() || report.startsWith("⏳")) return
+    try {
+        val arr = JSONArray(prefs(context).getString("reports_history", "[]").orEmpty())
+        val now = System.currentTimeMillis()
+        val o = JSONObject().put("id", now).put("date", todayStr()).put("task", task).put("type", type).put("report", report)
+        val fresh = JSONArray().put(o)
+        for (i in 0 until minOf(arr.length(), 19)) fresh.put(arr.getJSONObject(i))
+        prefs(context).edit().putString("reports_history", fresh.toString()).apply()
+    } catch (e: Exception) { }
+}
+
+fun deleteReportFromHistory(context: Context, id: Long) {
+    try {
+        val arr = JSONArray(prefs(context).getString("reports_history", "[]").orEmpty())
+        val fresh = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            if (o.optLong("id", 0L) != id) fresh.put(o)
+        }
+        prefs(context).edit().putString("reports_history", fresh.toString()).apply()
+    } catch (e: Exception) { }
+}
+
+fun clearReportHistory(context: Context) {
+    prefs(context).edit().putString("reports_history", "[]").apply()
+}
+
+// ===== v1.10 — الطرفية المصغّرة =====
+// أوامر فحص وقراءة فقط، بصلاحيات التطبيق وفي مساحته — بلا root
+// وبلا apt أو git أو npm. المخرجات تُقرأ في خيط منفصل أثناء
+// الانتظار، وإلا امتلأ الأنبوب وتجمدت العملية (درس كلاسيكي).
+fun termBlocked(cmd: String): Boolean {
+    val lower = cmd.trim().lowercase()
+    if (lower == "su" || lower.startsWith("su ")) return true
+    val banned = listOf("reboot", "shutdown", "rm -rf", "setprop", "mount ", "dd if=", "chmod 777", "> /system", " su ")
+    return banned.any { lower.contains(it) }
+}
+
+fun runTermCommandSync(cmd: String): String {
+    return try {
+        val process = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
+        val out = StringBuilder()
+        val readerThread = Thread {
+            try {
+                process.inputStream.bufferedReader().forEachLine { out.appendLine(it) }
+            } catch (e: Exception) { }
+        }
+        readerThread.start()
+        val finished = process.waitFor(10, TimeUnit.SECONDS)
+        readerThread.join(1000)
+        if (!finished) {
+            process.destroyForcibly()
+            return "⏱ انتهت المهلة (10 ثوانٍ) — أُوقف الأمر.\n"
+        }
+        val text = out.toString().take(8000)
+        (if (text.isBlank()) "(لا مخرجات)\n" else text + "\n") + "— رمز الخروج: " + process.exitValue() + "\n"
+    } catch (e: Exception) {
+        "❌ خطأ في التنفيذ: " + e.message + "\n"
     }
 }
 
@@ -598,7 +1009,7 @@ fun AiHubApp() {
     val context = LocalContext.current
     val services = remember { servicesList() }
     var selected by remember { mutableStateOf(0) }
-    var screen by remember { mutableStateOf("home") } // home | split | browser | keys
+    var screen by remember { mutableStateOf("home") } // home | split | browser | keys | history | terminal | skills
     var returnToSplit by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -675,6 +1086,21 @@ fun AiHubApp() {
     var sendingAll by remember { mutableStateOf(false) }
     // v1.9 — الوضع الاقتصادي: الإرسال التلقائي يذهب لأرخص نموذج صيني لديه مفتاح
     var economyMode by remember { mutableStateOf(false) }
+
+    // v1.10 — التوجيه الذكي + المهارة المختارة + جولة التحقق
+    var smartMode by remember { mutableStateOf(false) }
+    var selectedSkill by remember { mutableStateOf<HubSkill?>(null) }
+    var verificationResult by remember { mutableStateOf("") }
+    var verifying by remember { mutableStateOf(false) }
+    // v1.10 — سجل التقارير
+    var historyList by remember { mutableStateOf(loadReportHistory(context)) }
+    var historyDetail by remember { mutableStateOf<SavedReport?>(null) }
+    // v1.10 — سقف الميزانية اليومي (نص الحقل في شاشة المفاتيح)
+    var budgetCapText by remember { mutableStateOf(prefs(context).getLong("budget_tokens_daily", 0L).let { if (it > 0) it.toString() else "" }) }
+    // v1.10 — الطرفية المصغّرة
+    var termOutput by remember { mutableStateOf("💻 طرفية AI Hub — أوامر فحص وقراءة داخل التطبيق.\nاكتب أمراً بالأسفل أو اضغط زراً جاهزاً.\n") }
+    var termInput by remember { mutableStateOf("") }
+    var termRunning by remember { mutableStateOf(false) }
 
     // مفاتيح API (تُقرأ مرة عند فتح التطبيق، وتُحفظ من شاشة المفاتيح)
     var keyOpenAi by remember { mutableStateOf(getKey(context, "key_openai")) }
@@ -882,6 +1308,26 @@ fun AiHubApp() {
         copyText(prompt, "تم نسخ السؤال — الصقه في صندوق المحادثة")
     }
 
+    // v1.10 — الطرفية المصغّرة: تنفيذ أمر فحص داخل التطبيق
+    // (الأوامر الحساسة محظورة، والمهلة 10 ثوانٍ).
+    fun runTermCommand(cmd: String) {
+        val c = cmd.trim()
+        if (c.isEmpty()) return
+        if (termBlocked(c)) {
+            termOutput = termOutput + "\n$ " + c + "\n⛔ أمر محظور في طرفية التطبيق — استخدم Termux له.\n"
+            return
+        }
+        termRunning = true
+        termOutput = termOutput + "\n$ " + c + "\n"
+        scope.launch(Dispatchers.IO) {
+            val out = runTermCommandSync(c)
+            withContext(Dispatchers.Main) {
+                termOutput = termOutput + out
+                termRunning = false
+            }
+        }
+    }
+
     fun openService(index: Int, fromSplit: Boolean = false) {
         selected = index
         ensureTab(index)
@@ -909,6 +1355,7 @@ fun AiHubApp() {
     fun conductorMergePrompt(): String = buildString {
         append("You are the lead coordinator of a team of AI models. Main task: $mainTask\nTask type: $taskType\n\n")
         append("Below are the answers from the specialist models. Write ONE final report in Arabic: merge them into a single coherent report, remove duplication, resolve contradictions (note any disagreement briefly), keep the strongest points, use clear headings. Do not invent new facts.\n\n")
+        if (taskType == "بحث عميق") append("Keep every source cited next to its fact, with dates when available.\n")
         subTasks.forEach { task ->
             val model = services[task.modelIndex]
             append("### ${task.role} — ${model.name}\n")
@@ -931,6 +1378,18 @@ fun AiHubApp() {
     }
 
     BackHandler(enabled = screen == "keys") {
+        screen = "home"
+    }
+
+    BackHandler(enabled = screen == "history") {
+        if (historyDetail != null) historyDetail = null else screen = "home"
+    }
+
+    BackHandler(enabled = screen == "terminal") {
+        screen = "home"
+    }
+
+    BackHandler(enabled = screen == "skills") {
         screen = "home"
     }
 
@@ -967,12 +1426,27 @@ fun AiHubApp() {
                             modifier = Modifier.fillMaxWidth(),
                             minLines = 2
                         )
+                        if (mainTask.length > 2000) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text("⚠️ المهمة طويلة (${mainTask.length} حرف) — ستستهلك رموزاً أكثر؛ اختصرها أو قسّمها على مهمتين.", fontSize = 12.sp, color = Color(0xFFC62828))
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("بحث", "كتابة", "برمجة", "تحليل").forEach { type ->
+                            listOf("بحث", "كتابة", "برمجة").forEach { type ->
                                 OutlinedButton(
-                                    onClick = { taskType = type },
-                                    colors = if (taskType == type) ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF7C4DFF), contentColor = Color.White) else ButtonDefaults.outlinedButtonColors()
+                                    onClick = { taskType = type; selectedSkill = null },
+                                    colors = if (taskType == type) ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF7C4DFF), contentColor = Color.White) else ButtonDefaults.outlinedButtonColors(),
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(type, fontSize = 13.sp) }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("تحليل", "بحث عميق").forEach { type ->
+                                OutlinedButton(
+                                    onClick = { taskType = type; selectedSkill = null },
+                                    colors = if (taskType == type) ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF7C4DFF), contentColor = Color.White) else ButtonDefaults.outlinedButtonColors(),
+                                    modifier = Modifier.weight(1f)
                                 ) { Text(type, fontSize = 13.sp) }
                             }
                         }
@@ -1003,6 +1477,50 @@ fun AiHubApp() {
                                     modifier = Modifier.weight(1f)
                                 ) { Text(label, fontSize = 12.sp) }
                             }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("📚 مكتبة المهارات (منهج ECC — وصفة منظمة بدل القالب):", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "كل مهارة خطوات وقائمة تحقق وأدوار جاهزة — اختر مهارة فيُقسَّم عملك بأدوارها، ويستخدمها القائد في خطته.",
+                            fontSize = 12.sp,
+                            color = Color(0xFF666666)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            hubSkills().take(2).forEach { skill ->
+                                OutlinedButton(
+                                    onClick = { selectedSkill = skill },
+                                    colors = if (selectedSkill?.id == skill.id) ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF7C4DFF), contentColor = Color.White) else ButtonDefaults.outlinedButtonColors(),
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("${skill.icon} ${skill.name}", fontSize = 12.sp) }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            hubSkills().drop(2).take(2).forEach { skill ->
+                                OutlinedButton(
+                                    onClick = { selectedSkill = skill },
+                                    colors = if (selectedSkill?.id == skill.id) ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF7C4DFF), contentColor = Color.White) else ButtonDefaults.outlinedButtonColors(),
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("${skill.icon} ${skill.name}", fontSize = 12.sp) }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { screen = "skills" },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("📚 كل المهارات (${hubSkills().size})", fontSize = 13.sp) }
+                            if (selectedSkill != null) {
+                                OutlinedButton(
+                                    onClick = { selectedSkill = null },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("✕ إلغاء المهارة", fontSize = 13.sp) }
+                            }
+                        }
+                        if (selectedSkill != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text("المهارة: ${selectedSkill!!.name} — ${selectedSkill!!.whenToUse}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6A1B9A))
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text("👑 النموذج القائد (اختياري):", fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -1057,8 +1575,10 @@ fun AiHubApp() {
                                     val cIdx = conductorIndex
                                     if (cIdx == null) {
                                         subTasks.clear()
-                                        subTasks.addAll(splitTask(mainTask, taskType))
+                                        val skillNow = selectedSkill
+                                        if (skillNow != null) subTasks.addAll(splitTaskFromSkill(skillNow, mainTask)) else subTasks.addAll(splitTask(mainTask, taskType))
                                         mergedReport = ""
+                                        verificationResult = ""
                                         screen = "split"
                                     } else {
                                         val cProvider = providerFor(cIdx)
@@ -1069,17 +1589,19 @@ fun AiHubApp() {
                                             conductorPlanning = true
                                             scope.launch {
                                                 val modelName = getModel(context, cProvider, defaultModel(cProvider))
-                                                val plan = callApi(context, cProvider, cKey, modelName, conductorPlanPrompt(mainTask, taskType))
+                                                val plan = callApiWithRetry(context, cProvider, cKey, modelName, conductorPlanPrompt(mainTask, taskType, selectedSkill))
                                                 conductorPlanning = false
                                                 val parsed = parseConductorPlan(plan, mainTask)
                                                 subTasks.clear()
                                                 if (parsed.size < 2) {
-                                                    subTasks.addAll(splitTask(mainTask, taskType))
+                                                    val skillNow = selectedSkill
+                                                    if (skillNow != null) subTasks.addAll(splitTaskFromSkill(skillNow, mainTask)) else subTasks.addAll(splitTask(mainTask, taskType))
                                                     Toast.makeText(context, "تعذّر فهم خطة القائد — استُخدم التقسيم المحلي", Toast.LENGTH_LONG).show()
                                                 } else {
                                                     subTasks.addAll(parsed)
                                                 }
                                                 mergedReport = ""
+                                                verificationResult = ""
                                                 screen = "split"
                                             }
                                         }
@@ -1125,6 +1647,17 @@ fun AiHubApp() {
                     fontSize = 12.sp,
                     color = Color(0xFF777777)
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { historyList = loadReportHistory(context); historyDetail = null; screen = "history" },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("📚 سجل التقارير (${historyList.size})", fontSize = 13.sp) }
+                    OutlinedButton(
+                        onClick = { screen = "terminal" },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("💻 الطرفية والأتمتة", fontSize = 13.sp) }
+                }
             }
             items(services) { service ->
                 val index = services.indexOf(service)
@@ -1191,7 +1724,10 @@ fun AiHubApp() {
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text("المهمة: $mainTask", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text("النوع: $taskType — اكتمل ${subTasks.count { it.result.isNotBlank() }} من 6", fontSize = 13.sp, color = Color(0xFF666666))
+                Text("النوع: $taskType — اكتمل ${subTasks.count { it.result.isNotBlank() }} من 8", fontSize = 13.sp, color = Color(0xFF666666))
+                if (selectedSkill != null) {
+                    Text("📚 المهارة: ${selectedSkill!!.name} — ${selectedSkill!!.whenToUse}", fontSize = 13.sp, color = Color(0xFF6A1B9A), fontWeight = FontWeight.Bold)
+                }
                 val cIdxHeader = conductorIndex
                 if (cIdxHeader != null) {
                     Text("👑 القائد: ${services[cIdxHeader].name} — يخطط التقسيم ويدمج النتائج", fontSize = 13.sp, color = Color(0xFF6A1B9A), fontWeight = FontWeight.Bold)
@@ -1260,7 +1796,7 @@ fun AiHubApp() {
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         val provider = providerFor(task.modelIndex)
-                        val sendProvider = if (economyMode) cheapProvider(context) ?: provider else provider
+                        val sendProvider = routeProvider(context, task, economyMode, smartMode)
                         val hasKey = sendProvider != null && getKey(context, "key_$sendProvider").isNotBlank()
                         if (sendProvider == null) {
                             Text("⚡ ${model.name} بلا API محادثة رسمي — الإرسال يدوي فقط.", fontSize = 12.sp, color = Color(0xFF777777))
@@ -1279,21 +1815,21 @@ fun AiHubApp() {
                                     scope.launch {
                                         val key = getKey(context, "key_$sendProvider")
                                         val modelName = getModel(context, sendProvider, defaultModel(sendProvider))
-                                        val answer = callApi(context, sendProvider, key, modelName, task.prompt)
+                                        val answer = callApiWithRetry(context, sendProvider, key, modelName, task.prompt)
                                         sending.remove(index)
                                         val current = subTasks[index]
                                         if (answer.startsWith("خطأ")) {
                                             subTasks[index] = current.copy(status = "فشل الإرسال — ${answer.take(110)}")
                                             Toast.makeText(context, answer.take(200), Toast.LENGTH_LONG).show()
                                         } else {
-                                            val doneStatus = if (economyMode && sendProvider != provider) "اكتمل ✓ (اقتصادي عبر ${providerArabicName(sendProvider)})" else "اكتمل ✓ (تلقائي عبر API)"
+                                            val doneStatus = if (sendProvider != provider) "اكتمل ✓ (عبر ${providerArabicName(sendProvider)})" else "اكتمل ✓ (تلقائي عبر API)"
                                             subTasks[index] = current.copy(result = answer, status = doneStatus)
                                         }
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
-                            ) { Text(if (economyMode && sendProvider != provider) "⚡ إرسال اقتصادي عبر ${providerArabicName(sendProvider)}" else "⚡ إرسال تلقائي إلى ${model.name} (API رسمي)", fontSize = 13.sp) }
+                            ) { Text(if (sendProvider != provider) "⚡ إرسال عبر ${providerArabicName(sendProvider)}" else "⚡ إرسال تلقائي إلى ${model.name} (API رسمي)", fontSize = 13.sp) }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Row {
@@ -1325,6 +1861,11 @@ fun AiHubApp() {
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(if (economyMode) "💰 الوضع الاقتصادي: مفعّل — الإرسال لأرخص نموذج صيني لديه مفتاح" else "💰 الوضع الاقتصادي: متوقف — الإرسال لكل نموذج حسب دوره", fontSize = 13.sp) }
                 Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { smartMode = !smartMode },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (smartMode) "🧠 التوجيه الذكي: مفعّل — المهام القصيرة (أقل من 400 حرف) تذهب لأرخص نموذج لديه مفتاح" else "🧠 التوجيه الذكي: متوقف — كل مهمة تذهب لنموذجها الأصلي", fontSize = 13.sp) }
+                Spacer(modifier = Modifier.height(8.dp))
                 if (sendingAll) {
                     Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
                         Text("⏳ جارٍ الإرسال التلقائي إلى كل النماذج…", fontSize = 14.sp)
@@ -1335,7 +1876,7 @@ fun AiHubApp() {
                             sendingAll = true
                             scope.launch {
                                 val jobs = subTasks.mapIndexedNotNull { index, task ->
-                                    val provider = if (economyMode) cheapProvider(context) ?: providerFor(task.modelIndex) else providerFor(task.modelIndex)
+                                    val provider = routeProvider(context, task, economyMode, smartMode)
                                     if (provider == null || task.result.isNotBlank()) null
                                     else {
                                         val key = getKey(context, "key_$provider")
@@ -1344,20 +1885,20 @@ fun AiHubApp() {
                                             subTasks[index] = task.copy(status = "يُرسل تلقائياً عبر API…")
                                             async {
                                                 val modelName = getModel(context, provider, defaultModel(provider))
-                                                val answer = callApi(context, provider, key, modelName, task.prompt)
-                                                index to answer
+                                                val answer = callApiWithRetry(context, provider, key, modelName, task.prompt)
+                                                Triple(index, answer, provider)
                                             }
                                         }
                                     }
                                 }
                                 val results = jobs.awaitAll()
-                                results.forEach { (index, answer) ->
+                                results.forEach { (index, answer, usedProvider) ->
                                     sending.remove(index)
                                     val current = subTasks[index]
                                     if (answer.startsWith("خطأ")) {
                                         subTasks[index] = current.copy(status = "فشل الإرسال — ${answer.take(110)}")
                                     } else {
-                                        val doneStatus = if (economyMode && ecoProvider != null) "اكتمل ✓ (اقتصادي عبر ${providerArabicName(ecoProvider)})" else "اكتمل ✓ (تلقائي عبر API)"
+                                        val doneStatus = if (usedProvider != providerFor(subTasks[index].modelIndex)) "اكتمل ✓ (عبر ${providerArabicName(usedProvider)})" else "اكتمل ✓ (تلقائي عبر API)"
                                         subTasks[index] = current.copy(result = answer, status = doneStatus)
                                     }
                                 }
@@ -1368,13 +1909,15 @@ fun AiHubApp() {
                                 if (cIdxDone != null && cProviderDone != null && cKeyDone.isNotBlank() && subTasks.any { it.result.isNotBlank() }) {
                                     mergedReport = "⏳ القائد (${services[cIdxDone].name}) يدمج النتائج…"
                                     val cModelDone = getModel(context, cProviderDone, defaultModel(cProviderDone))
-                                    val merged = callApi(context, cProviderDone, cKeyDone, cModelDone, conductorMergePrompt())
+                                    val merged = callApiWithRetry(context, cProviderDone, cKeyDone, cModelDone, conductorMergePrompt())
                                     mergedReport = if (merged.startsWith("خطأ")) buildReport() else merged
                                     Toast.makeText(context, "اكتمل الإرسال التلقائي — والقائد دمج النتائج في التقرير", Toast.LENGTH_LONG).show()
                                 } else {
                                     mergedReport = buildReport()
                                     Toast.makeText(context, "اكتمل الإرسال التلقائي — تم دمج النتائج في التقرير", Toast.LENGTH_LONG).show()
                                 }
+                                saveReportToHistory(context, mainTask, taskType, mergedReport)
+                                historyList = loadReportHistory(context)
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -1416,13 +1959,15 @@ fun AiHubApp() {
                                     scope.launch {
                                         val key = getKey(context, "key_$p")
                                         val modelName = getModel(context, p, defaultModel(p))
-                                        val answer = callApi(context, p, key, modelName, conductorMergePrompt())
+                                        val answer = callApiWithRetry(context, p, key, modelName, conductorMergePrompt())
                                         conductorMerging = false
                                         if (answer.startsWith("خطأ")) {
                                             mergedReport = buildReport()
                                             Toast.makeText(context, "فشل الدمج الذكي — استُخدم الدمج العادي", Toast.LENGTH_LONG).show()
                                         } else {
                                             mergedReport = answer
+                                            saveReportToHistory(context, mainTask, taskType, answer)
+                                            historyList = loadReportHistory(context)
                                         }
                                     }
                                 }
@@ -1436,6 +1981,8 @@ fun AiHubApp() {
                 Button(
                     onClick = {
                         mergedReport = buildReport()
+                        saveReportToHistory(context, mainTask, taskType, mergedReport)
+                        historyList = loadReportHistory(context)
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("📄 دمج النتائج في تقرير واحد") }
@@ -1473,6 +2020,48 @@ fun AiHubApp() {
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("💾 حفظ التقرير كملف (Markdown)") }
+                        }
+                    }
+                }
+                val cIdxVerify = conductorIndex
+                if (mergedReport.isNotBlank() && !mergedReport.startsWith("⏳") && cIdxVerify != null) {
+                    val cProviderVerify = providerFor(cIdxVerify)
+                    val cHasKeyVerify = cProviderVerify != null && getKey(context, "key_$cProviderVerify").isNotBlank()
+                    Spacer(modifier = Modifier.height(8.dp))
+                    if (verifying) {
+                        Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
+                            Text("⏳ القائد (${services[cIdxVerify].name}) يتحقق من التقرير…", fontSize = 14.sp)
+                        }
+                    } else if (cHasKeyVerify) {
+                        OutlinedButton(
+                            onClick = {
+                                verifying = true
+                                scope.launch {
+                                    val pVerify = cProviderVerify ?: return@launch
+                                    val key = getKey(context, "key_$pVerify")
+                                    val modelName = getModel(context, pVerify, defaultModel(pVerify))
+                                    val answer = callApiWithRetry(context, pVerify, key, modelName, verificationPrompt(mainTask, mergedReport))
+                                    verifying = false
+                                    verificationResult = answer
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("🔍 تحقق من التقرير — جولة تحقق عدائية بالقائد", fontSize = 14.sp) }
+                    } else {
+                        Text("🔍 التحقق يحتاج مفتاح ${services[cIdxVerify].name} — أضفه من شاشة المفاتيح.", fontSize = 13.sp, color = Color(0xFF777777))
+                    }
+                    if (verificationResult.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFE3F2FD))
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text("🔍 نتيجة التحقق", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(verificationResult, fontSize = 14.sp)
+                            }
                         }
                     }
                 }
@@ -1529,6 +2118,39 @@ fun AiHubApp() {
             item { KeyField("kimi", "Kimi — كيمي (Moonshot)", "platform.kimi.ai", keyKimi, { keyKimi = it }, modelKimi, { modelKimi = it }, tokenResetTick) }
             item { KeyField("zhipu", "Zhipu GLM — تشي بو", "z.ai/manage-apikey/apikey-list", keyZhipu, { keyZhipu = it }, modelZhipu, { modelZhipu = it }, tokenResetTick) }
             item { KeyField("minimax", "MiniMax — ميني ماكس", "platform.minimax.io", keyMinimax, { keyMinimax = it }, modelMinimax, { modelMinimax = it }, tokenResetTick) }
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("💰 سقف الميزانية اليومي (منهج ECC — التوجيه الواعي بالتكلفة)", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "حدّ أقصى للرموز المستعملة عبر API كل يوم — عند بلوغه يتوقف الإرسال التلقائي حتى الغد. صفر أو فارغ = بلا حد. يشمل التخطيط والدمج والتحقق أيضاً.",
+                            fontSize = 13.sp,
+                            color = Color(0xFF444444)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("استهلاك اليوم: ${todayTokens(context)} رمز" + if (dailyBudget(context) > 0) " من ${dailyBudget(context)}" else "", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = budgetCapText, onValueChange = { budgetCapText = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("السقف اليومي بالرموز — مثال: 100000") },
+                            modifier = Modifier.fillMaxWidth(), singleLine = true
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                val cap = budgetCapText.toLongOrNull() ?: 0L
+                                prefs(context).edit().putLong("budget_tokens_daily", cap).apply()
+                                Toast.makeText(context, if (cap > 0) "تم حفظ السقف: $cap رمز/يوم" else "تم إلغاء السقف — بلا حد", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("💾 حفظ سقف الميزانية") }
+                    }
+                }
+            }
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -1624,13 +2246,282 @@ fun AiHubApp() {
                     onClick = {
                         keyOpenAi = ""; keyXai = ""; keyGemini = ""; keyAnthropic = ""
                         keyDeepseek = ""; keyQwen = ""; keyKimi = ""; keyZhipu = ""; keyMinimax = ""
-                        prefs(context).edit().clear().apply()
+                        // v1.10 — مسح انتقائي: المفاتيح والنماذج والعدادات فقط،
+                        // فيبقى سقف الميزانية وسجل التقارير كما هما.
+                        val ed = prefs(context).edit()
+                        listOf("openai", "xai", "gemini", "anthropic", "deepseek", "qwen", "kimi", "zhipu", "minimax").forEach { p ->
+                            ed.remove("key_$p"); ed.remove("model_$p"); ed.remove("tokens_$p")
+                        }
+                        ed.apply()
                         Toast.makeText(context, "تم مسح كل المفاتيح", Toast.LENGTH_SHORT).show()
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("🗑 مسح كل المفاتيح") }
                 Spacer(modifier = Modifier.height(16.dp))
             }
+        }
+    } else if (screen == "history") {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { screen = "home" }) { Text("◀ الرئيسية") }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("📚 سجل التقارير", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "كل تقرير مدمج يُحفظ هنا تلقائياً (آخر 20 تقريراً) — مع مهمته الأصلية وتاريخه. اضغط أي تقرير لعرضه كاملاً.",
+                    fontSize = 13.sp,
+                    color = Color(0xFF555555)
+                )
+                if (historyList.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { clearReportHistory(context); historyList = emptyList(); historyDetail = null },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("🗑 مسح السجل كاملاً", fontSize = 13.sp) }
+                }
+            }
+            val detail = historyDetail
+            if (detail != null) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1))
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(detail.task, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text("${detail.date} — النوع: ${detail.type}", fontSize = 13.sp, color = Color(0xFF666666))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(detail.report, fontSize = 14.sp)
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Button(
+                                onClick = { copyText(detail.report, "تم نسخ التقرير") },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("📋 نسخ التقرير") }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { historyDetail = null },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("◀ رجوع للقائمة", fontSize = 13.sp) }
+                                OutlinedButton(
+                                    onClick = {
+                                        deleteReportFromHistory(context, detail.id)
+                                        historyList = loadReportHistory(context)
+                                        historyDetail = null
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("🗑 حذف التقرير", fontSize = 13.sp) }
+                            }
+                        }
+                    }
+                }
+            } else if (historyList.isEmpty()) {
+                item {
+                    Text("لا تقارير محفوظة بعد — ادمج نتائج مهمة من شاشة التقسيم وستظهر هنا تلقائياً.", fontSize = 14.sp, color = Color(0xFF777777))
+                }
+            } else {
+                items(historyList) { saved ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F5F5))
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(saved.task, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text("${saved.date} — النوع: ${saved.type} — ${saved.report.length} حرف", fontSize = 13.sp, color = Color(0xFF666666))
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(saved.report.take(150) + if (saved.report.length > 150) "…" else "", fontSize = 13.sp)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { historyDetail = saved },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("👁 عرض كامل", fontSize = 13.sp) }
+                                OutlinedButton(
+                                    onClick = {
+                                        deleteReportFromHistory(context, saved.id)
+                                        historyList = loadReportHistory(context)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("🗑 حذف", fontSize = 13.sp) }
+                            }
+                        }
+                    }
+                }
+            }
+            item { Spacer(modifier = Modifier.height(16.dp)) }
+        }
+    } else if (screen == "terminal") {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { screen = "home" }) { Text("◀ الرئيسية") }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("💻 الطرفية والأتمتة", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "طرفية مصغّرة داخل التطبيق: أوامر فحص وقراءة فقط، تعمل بصلاحيات التطبيق وفي مساحته — بلا root، وبلا apt أو git أو npm أو node. هذه الأدوات الكاملة تعيش في Termux على هاتفك، وهنا زر لنسخ سكربت فحص جاهز وفتح Termux.",
+                    fontSize = 13.sp,
+                    color = Color(0xFF555555)
+                )
+            }
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("🤖 الأتمتة المفعّلة (خطافات على طريقة ECC):", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("✓ إعادة محاولة تلقائية مرة واحدة عند خطأ عابر (انقطاع أو 5xx أو 429) — بلا إعادة للأخطاء 400/401", fontSize = 13.sp)
+                        Text("✓ حفظ تلقائي لكل تقرير مدمج في «سجل التقارير»", fontSize = 13.sp)
+                        Text("✓ تحذير عند المهمة الطويلة (أكثر من 2000 حرف) قبل التقسيم", fontSize = 13.sp)
+                        Text("✓ سقف الميزانية اليومي: " + if (dailyBudget(context) > 0) "${dailyBudget(context)} رمز/يوم — استهلاك اليوم ${todayTokens(context)} رمز" else "غير مفعّل (بلا حد) — فعّله من شاشة المفاتيح", fontSize = 13.sp)
+                    }
+                }
+            }
+            item {
+                Text("⚡ أوامر جاهزة (اضغط فتُنفَّذ):", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("date", "uname -a", "uptime").forEach { cmd ->
+                        OutlinedButton(onClick = { runTermCommand(cmd) }, modifier = Modifier.weight(1f), enabled = !termRunning) { Text(cmd, fontSize = 11.sp) }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("getprop ro.product.model", "getprop ro.build.version.sdk").forEach { cmd ->
+                        OutlinedButton(onClick = { runTermCommand(cmd) }, modifier = Modifier.weight(1f), enabled = !termRunning) { Text(cmd, fontSize = 11.sp) }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("df -h", "cat /proc/meminfo | head -5", "ping -c 3 8.8.8.8").forEach { cmd ->
+                        OutlinedButton(onClick = { runTermCommand(cmd) }, modifier = Modifier.weight(1f), enabled = !termRunning) { Text(cmd, fontSize = 11.sp) }
+                    }
+                }
+            }
+            item {
+                OutlinedTextField(
+                    value = termInput,
+                    onValueChange = { termInput = it },
+                    label = { Text("أمر آخر… مثال: ls") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { val c = termInput; termInput = ""; runTermCommand(c) },
+                        modifier = Modifier.weight(1f),
+                        enabled = !termRunning
+                    ) { Text(if (termRunning) "⏳ ينفَّذ…" else "▶ تنفيذ الأمر") }
+                    OutlinedButton(
+                        onClick = { termOutput = "" },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("🧹 مسح المخرجات") }
+                }
+            }
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF111111))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(termOutput.ifBlank { "(لا مخرجات بعد)" }, fontSize = 13.sp, color = Color(0xFFFFFFFF))
+                    }
+                }
+            }
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFEDE7F6))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("🚀 الاستفادة الكاملة في Termux:", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "انسخ سكربت الفحص الجاهز، ثم افتح Termux والصقه — يطبع معلومات جهازك ويفحص الشبكة والتخزين.",
+                            fontSize = 13.sp,
+                            color = Color(0xFF444444)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                copyText("echo \"=== AI Hub check ===\"\nuname -a\ngetprop ro.product.model\ndf -h\nping -c 3 8.8.8.8\n", "تم نسخ سكربت الفحص — الصقه في Termux")
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("📋 نسخ سكربت فحص لـ Termux", fontSize = 13.sp) }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                val intent = context.packageManager.getLaunchIntentForPackage("com.termux")
+                                if (intent != null) context.startActivity(intent)
+                                else Toast.makeText(context, "Termux غير مثبّت على هذا الهاتف", Toast.LENGTH_LONG).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("🚀 فتح Termux", fontSize = 13.sp) }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    } else if (screen == "skills") {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { screen = "home" }) { Text("◀ الرئيسية") }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("📚 مكتبة المهارات", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "كل مهارة وصفة منظمة (منهج ECC): متى تُستخدم، خطوات، قائمة تحقق، وأدوار جاهزة توزَّع على النماذج. اختر مهارة فتُستخدم في تقسيم مهمتك التالية.",
+                    fontSize = 13.sp,
+                    color = Color(0xFF555555)
+                )
+            }
+            items(hubSkills()) { skill ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = if (selectedSkill?.id == skill.id) Color(0xFFEDE7F6) else Color(0xFFF5F5F5))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("${skill.icon} ${skill.name}", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text(skill.desc, fontSize = 14.sp)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("تُستخدم عندما: ${skill.whenToUse}", fontSize = 13.sp, color = Color(0xFF555555))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("الخطوات:", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        skill.steps.forEach { step -> Text("• $step", fontSize = 13.sp) }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("قائمة التحقق:", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        skill.checklist.forEach { check -> Text("☐ $check", fontSize = 13.sp) }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("الأدوار (8): ${skill.roles.joinToString("، ") { it.first }}", fontSize = 13.sp, color = Color(0xFF555555))
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            onClick = { selectedSkill = skill; screen = "home" },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (selectedSkill?.id == skill.id) "✓ المهارة مختارة — اضغط للعودة" else "✅ استخدام هذه المهارة") }
+                    }
+                }
+            }
+            item { Spacer(modifier = Modifier.height(16.dp)) }
         }
     } else {
         val service = services[selected]
